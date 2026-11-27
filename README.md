@@ -1,0 +1,44 @@
+# Sheetmusik
+
+A personal piano-practice app for an Android phone on the piano's music stand. It loads a MusicXML score, shows it as one scrolling line, plays it with a sampled piano, labels notes with letter names, loops bars, changes tempo, and lights up the keys on an on-screen keyboard.
+
+Planning lives in `openspec/` (see `openspec/changes/add-practice-player/`).
+
+## Commands
+
+| Command           | What it does                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`     | Dev server at http://localhost:5173                                                                                           |
+| `npm run build`   | Type-check and production build into `dist/`                                                                                  |
+| `npm run preview` | Serve the production build at http://localhost:4173                                                                           |
+| `npm test`        | Unit tests (Vitest)                                                                                                           |
+| `npm run lint`    | Lint (oxlint)                                                                                                                 |
+| `npm run format`  | Format with Prettier                                                                                                          |
+| `npm run e2e`     | Build, then run headless browser checks (phone-landscape emulation): practice flow, follow/keyboard, offline + installability |
+
+## Developing on the phone
+
+The service worker, Screen Wake Lock, and audio need a secure context. The phone therefore loads the dev server as `localhost` through USB port forwarding, rather than over the LAN IP:
+
+1. On the phone, enable **Developer options → USB debugging**, then connect it by USB and accept the prompt.
+2. Check that it's visible: `adb devices` should list it as `device`.
+3. Forward the port (one command): `adb reverse tcp:5173 tcp:5173`
+4. In another terminal, start the dev server (it keeps running): `npm run dev -- --host`
+5. On the phone, open Chrome at `http://localhost:5173`.
+6. To debug, open `chrome://inspect/#devices` in desktop Chrome and click **inspect** under the phone's tab. You get its console, network panel, and a live screen mirror.
+
+`adb reverse` lasts until the phone is unplugged, so re-run step 3 after reconnecting. To test the production build (including offline/PWA behaviour), use `npm run build && npm run preview` and `adb reverse tcp:4173 tcp:4173`.
+
+## Project layout
+
+- `src/score/`: Verovio engine (in a Web Worker), the `Timeline` model (notes, bars, tempo, labels, ties), time maths, and the score display (labels, highlights, loop/start markers, follow scrolling).
+- `src/audio/`: shared sampled piano, Tone.js `Player` (Transport ticks = score position), and pure playback rules.
+- `src/keyboard/`: the on-screen keyboard and its viewport planning.
+- `src/library/`: IndexedDB library and MusicXML import.
+- `src/ui/`: React screens (library, practice, control bar), wake lock, and update prompt.
+- `test/`: unit tests and MusicXML fixtures (`marriage-damour-1-4.musicxml` is bars 1–4 of the reference piece).
+- `scripts/`: headless browser checks used by `npm run e2e`.
+
+## Credits
+
+Piano samples: Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0), as distributed by Tone.js. See `public/samples/salamander/LICENSE.txt`.

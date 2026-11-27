@@ -1,0 +1,67 @@
+import { describe, expect, test } from 'vitest'
+import {
+  clampTempoPct,
+  displayedBpm,
+  loopQ,
+  playFromQ,
+  returnPositionQ,
+} from '../src/audio/playbackLogic'
+import type { Timeline } from '../src/score/timeline'
+
+const t = {
+  bars: [
+    { index: 0, number: 1, measureId: 'a', startQ: 0, endQ: 4 },
+    { index: 1, number: 2, measureId: 'b', startQ: 4, endQ: 7.5 },
+    { index: 2, number: 3, measureId: 'c', startQ: 7.5, endQ: 10.5 },
+    { index: 3, number: 4, measureId: 'd', startQ: 10.5, endQ: 14.5 },
+  ],
+  endQ: 14.5,
+} as Timeline
+
+describe('tempo', () => {
+  test('clamps to 25–200% in 5% steps', () => {
+    expect(clampTempoPct(20)).toBe(25)
+    expect(clampTempoPct(205)).toBe(200)
+    expect(clampTempoPct(63)).toBe(65)
+    expect(clampTempoPct(100)).toBe(100)
+  })
+
+  test('displayed bpm is score tempo × percentage', () => {
+    expect(displayedBpm(100, 60)).toBe(60)
+    expect(displayedBpm(80, 150)).toBe(120)
+  })
+})
+
+describe('return to start', () => {
+  const loop = { startBar: 1, endBar: 2 }
+  test('loop start wins when looping is on', () => {
+    expect(returnPositionQ(t, loop, true, 3)).toBe(4)
+  })
+  test('then the selected start bar', () => {
+    expect(returnPositionQ(t, loop, false, 3)).toBe(10.5)
+  })
+  test('otherwise bar 1', () => {
+    expect(returnPositionQ(t, null, false, null)).toBe(0)
+  })
+})
+
+describe('play position', () => {
+  test('loop range covers full bars including 7/8 and 6/8', () => {
+    expect(loopQ(t, { startBar: 1, endBar: 2 })).toEqual([4, 10.5])
+    expect(loopQ(t, { startBar: 2, endBar: 2 })).toEqual([7.5, 10.5])
+  })
+  test('starts at the loop start when outside the loop', () => {
+    expect(playFromQ(t, 0, { startBar: 1, endBar: 2 }, true)).toBe(4)
+    expect(playFromQ(t, 12, { startBar: 1, endBar: 2 }, true)).toBe(4)
+  })
+  test('a fresh start with looping on begins at the loop start, even from inside the loop', () => {
+    expect(playFromQ(t, 7.5, { startBar: 1, endBar: 2 }, true)).toBe(4)
+  })
+  test('resumes in place inside the loop or without a loop', () => {
+    expect(playFromQ(t, 5, { startBar: 1, endBar: 2 }, true, true)).toBe(5)
+    expect(playFromQ(t, 12, { startBar: 1, endBar: 2 }, false)).toBe(12)
+  })
+  test('restarts from bar 1 at the end of the piece', () => {
+    expect(playFromQ(t, 14.5, null, false)).toBe(0)
+  })
+})

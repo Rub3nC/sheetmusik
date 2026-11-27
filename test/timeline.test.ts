@@ -1,0 +1,95 @@
+import { describe, expect, test } from 'vitest'
+import { buildTimeline, noteLabel, type Timeline } from '../src/score/timeline'
+import { loadFixture } from './helpers/verovio'
+
+const timeline = async (name: string): Promise<Timeline> => buildTimeline(await loadFixture(name))
+const labelsInOrder = (t: Timeline) => t.notes.map((n) => n.label)
+
+describe('noteLabel', () => {
+  test('spells from written step and sounding pitch', () => {
+    expect(noteLabel('g', 4, 67)).toBe('G')
+    expect(noteLabel('b', 4, 70)).toBe('B♭')
+    expect(noteLabel('f', 4, 66)).toBe('F♯')
+    expect(noteLabel('c', 4, 59)).toBe('C♭')
+    expect(noteLabel('b', 3, 60)).toBe('B♯')
+  })
+})
+
+describe('labels respect key signature and accidentals', () => {
+  test('B♭ major: key-signature flat, natural sign, carried sharp', async () => {
+    const t = await timeline('keysig-accidentals.musicxml')
+    expect(labelsInOrder(t)).toEqual(['B♭', 'B', 'E♭', 'F', 'F♯', 'F♯', 'G', 'A', 'B♭', 'F', 'B♭'])
+  })
+
+  test('reference piece bar 3 reads E♭ and bass B♭', async () => {
+    const t = await timeline('marriage-damour-1-4.musicxml')
+    const bar3 = t.bars[2]
+    const rh = t.notes.filter((n) => n.staff === 1 && n.onQ >= bar3.startQ && n.onQ < bar3.endQ)
+    expect(rh.map((n) => n.label)).toEqual(['F', 'E♭', 'E♭', 'D', 'E♭', 'F', 'E♭'])
+    const bar1Bass = t.notes.filter((n) => n.staff === 2 && n.onQ < t.bars[0].endQ)
+    expect(bar1Bass.map((n) => n.label)).toEqual(['G', 'D', 'B♭', 'D', 'B♭', 'D', 'B♭', 'D'])
+  })
+})
+
+describe('bars', () => {
+  test('bar lengths follow meter changes 4/4 → 7/8 → 12/8', async () => {
+    const t = await timeline('meter-changes.musicxml')
+    expect(t.bars.map((b) => [b.number, b.startQ, b.endQ])).toEqual([
+      [1, 0, 4],
+      [2, 4, 7.5],
+      [3, 7.5, 13.5],
+    ])
+    expect(t.endQ).toBe(13.5)
+  })
+
+  test('reference piece: 4/4, 4/4, 3/4, 7/8', async () => {
+    const t = await timeline('marriage-damour-1-4.musicxml')
+    expect(t.bars.map((b) => b.endQ - b.startQ)).toEqual([4, 4, 3, 3.5])
+  })
+})
+
+describe('staves', () => {
+  test('notes are assigned to upper and lower staff', async () => {
+    const t = await timeline('meter-changes.musicxml')
+    expect(t.notes.filter((n) => n.staff === 1)).toHaveLength(4 + 7 + 4)
+    expect(t.notes.filter((n) => n.staff === 2)).toHaveLength(1 + 7 + 4)
+    expect(t.notes.find((n) => n.onQ === 0 && n.staff === 2)?.label).toBe('C')
+  })
+})
+
+describe('ties', () => {
+  test('tied notes merge into one event with the combined duration', async () => {
+    const t = await timeline('ties.musicxml')
+    expect(t.notes.map((n) => [n.label, n.onQ, n.offQ])).toEqual([
+      ['C', 0, 3],
+      ['D', 3, 4],
+      ['E', 4, 10], // whole note tied across the barline to a half note
+    ])
+    // Every notehead keeps its own span for highlighting.
+    expect(t.noteheads).toHaveLength(5)
+  })
+
+  test('reference piece bar 3 tie merges E♭5 quarter + eighth', async () => {
+    const t = await timeline('marriage-damour-1-4.musicxml')
+    const tied = t.notes.find((n) => n.staff === 1 && n.onQ === 9.5)!
+    expect(tied.label).toBe('E♭')
+    expect(tied.offQ).toBe(11)
+  })
+})
+
+describe('tempo', () => {
+  test('explicit tempo marking and change', async () => {
+    const t = await timeline('tempo-change.musicxml')
+    expect(t.hasExplicitTempo).toBe(true)
+    expect(t.tempos).toEqual([
+      { atQ: 0, qpm: 80 },
+      { atQ: 4, qpm: 120 },
+    ])
+  })
+
+  test('no tempo marking defaults to 100 qpm', async () => {
+    const t = await timeline('meter-changes.musicxml')
+    expect(t.hasExplicitTempo).toBe(false)
+    expect(t.tempos).toEqual([{ atQ: 0, qpm: 100 }])
+  })
+})

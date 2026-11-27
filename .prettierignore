@@ -1,0 +1,5 @@
+dist
+node_modules
+openspec
+.claude
+package-lock.json
