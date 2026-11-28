@@ -283,6 +283,31 @@ g.note.active .note-name {
 .key.lit.both {
   fill: url(#kb-split);
 }
+/* Hand practice: keys the user plays are outlined in their hand colour, not filled. */
+.key.guide {
+  stroke-width: 3;
+}
+.key.guide.rh {
+  stroke: var(--rh);
+}
+.key.guide.lh {
+  stroke: var(--lh);
+}
+.key.guide.both {
+  stroke: var(--rh);
+}
+.key.white.guide.rh {
+  fill: color-mix(in srgb, var(--rh) 16%, #f4f4f2);
+}
+.key.white.guide.lh {
+  fill: color-mix(in srgb, var(--lh) 18%, #f4f4f2);
+}
+.key.black.guide.rh {
+  fill: color-mix(in srgb, var(--rh) 30%, #1b1b1f);
+}
+.key.black.guide.lh {
+  fill: color-mix(in srgb, var(--lh) 30%, #1b1b1f);
+}
 @keyframes press {
   from {
     opacity: 0.55;

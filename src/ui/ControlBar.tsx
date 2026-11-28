@@ -20,7 +20,7 @@ import {
 import { cn } from 'cn'
 import type { LoopSetting } from '../library/db'
 import type { PlayerState } from '../audio/player'
-import { TEMPO_MAX, TEMPO_MIN, TEMPO_STEP } from '../audio/playbackLogic'
+import { TEMPO_MAX, TEMPO_MIN, TEMPO_STEP, nextHand, type Hand } from '../audio/playbackLogic'
 import type { Bar } from '../score/timeline'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -32,6 +32,8 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -65,6 +67,48 @@ interface Props {
   onZoom: (direction: 1 | -1 | 0) => void
   onFullscreen: () => void
   onMetronome: (change: Partial<MetronomeSwitches>) => void
+  /** Hand practice: which hand the user plays ('both' = the app plays everything). */
+  hand: Hand
+  /** False for scores without exactly two staves. */
+  handAvailable: boolean
+  onHand: (hand: Hand) => void
+}
+
+const HAND_LABEL: Record<Hand, string> = {
+  both: 'Hands: both',
+  right: 'Hands: you play right',
+  left: 'Hands: you play left',
+}
+const HAND_UNAVAILABLE = 'Hands: needs a two-staff piano score'
+const HAND_CHOICES: { value: Hand; label: string }[] = [
+  { value: 'both', label: 'Both hands' },
+  { value: 'right', label: 'Right hand — you play' },
+  { value: 'left', label: 'Left hand — you play' },
+]
+
+/** L and R, each filled when the app plays that hand and outlined when the user plays it. */
+function HandLetters({ hand, disabled }: { hand: Hand; disabled: boolean }) {
+  const letter = (text: 'L' | 'R', colour: string, yours: boolean) => (
+    <span
+      className={cn(
+        'flex size-6 items-center justify-center rounded-md text-sm font-bold',
+        disabled && 'opacity-40',
+      )}
+      style={
+        yours
+          ? { boxShadow: `inset 0 0 0 2px var(${colour})`, color: `var(${colour})` }
+          : { background: `var(${colour})`, color: '#fff' }
+      }
+    >
+      {text}
+    </span>
+  )
+  return (
+    <span className="flex items-center gap-1">
+      {letter('L', '--lh', hand === 'left')}
+      {letter('R', '--rh', hand === 'right')}
+    </span>
+  )
 }
 
 export interface MetronomeSwitches {
@@ -244,6 +288,23 @@ export function ControlBar(p: Props) {
         >
           G
         </Toggle>
+      ),
+    },
+    {
+      key: 'hand',
+      group: 'practice',
+      node: (
+        <Button
+          variant="ghost"
+          size="touch"
+          className="hand px-2"
+          aria-label={p.handAvailable ? HAND_LABEL[p.hand] : HAND_UNAVAILABLE}
+          title={p.handAvailable ? HAND_LABEL[p.hand] : HAND_UNAVAILABLE}
+          disabled={!p.handAvailable}
+          onClick={() => p.onHand(nextHand(p.hand))}
+        >
+          <HandLetters hand={p.handAvailable ? p.hand : 'both'} disabled={!p.handAvailable} />
+        </Button>
       ),
     },
     {
@@ -445,6 +506,21 @@ function MoreMenu({
         >
           Note names
         </DropdownMenuCheckboxItem>
+        <DropdownMenuRadioGroup
+          value={p.handAvailable ? p.hand : 'both'}
+          onValueChange={(v) => p.onHand(v as Hand)}
+        >
+          {HAND_CHOICES.map((c) => (
+            <DropdownMenuRadioItem
+              key={c.value}
+              value={c.value}
+              disabled={!p.handAvailable}
+              onSelect={keepOpen}
+            >
+              {c.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
         {METRONOME_SWITCHES.map((s) => (
           <DropdownMenuCheckboxItem
             key={s.key}

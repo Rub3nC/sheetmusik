@@ -1,6 +1,7 @@
 // On-device score library (IndexedDB). Stores the original file; derived data is rebuilt on open.
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { ScoreKind } from '../score/engine'
+import type { Hand } from '../audio/playbackLogic'
 
 export interface LoopSetting {
   /** 0-based bar indices, inclusive. */
@@ -21,6 +22,8 @@ export interface PracticeSettings {
   countIn: boolean
   /** Accent beat 1 of each bar. */
   accent: boolean
+  /** Hand the user practises (the app leaves it silent); 'both' = the app plays everything. */
+  hand: Hand
 }
 
 export const DEFAULT_SETTINGS: PracticeSettings = {
@@ -31,6 +34,7 @@ export const DEFAULT_SETTINGS: PracticeSettings = {
   metronome: false,
   countIn: false,
   accent: false,
+  hand: 'both',
 }
 
 /** Stored settings completed with defaults, for records saved before a setting existed. */

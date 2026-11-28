@@ -8,6 +8,14 @@ The metronome button (next to `(G)`) opens three switches, saved per score:
 - **Count-in**: one bar of clicks (1-2-3-4) before playback starts, in the meter and tempo of the start bar. Pause cancels it.
 - **Accent**: a higher, louder click on beat 1 of each bar.
 
+**Hand practice**: the **L R** button (next to `G`) chooses who plays what. Tap it to cycle:
+
+- **Both**: the app plays everything.
+- **Right**: you play the right hand (upper staff). The app plays only the left hand, and your notes show as **outlined** blue keys.
+- **Left**: you play the left hand. The app plays only the right hand, and your notes show as outlined orange keys.
+
+On the keyboard, filled means the app is playing it; outlined means it's yours to play. The button is disabled for scores without exactly two staves, and the choice is saved per score.
+
 Planning lives in `openspec/` (see `openspec/changes/add-practice-player/` and `openspec/changes/add-metronome/`).
 
 ## Commands

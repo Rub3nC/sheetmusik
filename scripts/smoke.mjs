@@ -19,6 +19,7 @@ await emulatePhoneLatency(ctx)
 // Record every metronome / count-in click the app schedules (see src/audio/click.ts).
 await ctx.addInitScript(() => {
   window.__sheetmusikClicks = []
+  window.__sheetmusikNotes = []
 })
 const page = await ctx.newPage()
 const errors = []
@@ -276,23 +277,23 @@ step('loop 2–3 selected and marked')
     overflow <= 0,
     `control bar fits a 774 px wide phone with a loop set (overflow ${overflow})`,
   )
-  assert.equal(await btn('More controls').count(), 0, 'no More menu at 774 px')
   await assertNoPageOverflow('774×253')
+  // With the hand toggle and a loop set, zoom (lowest priority) moves into the More menu.
+  assert.ok(await btn('More controls').isVisible(), 'More menu at 774 px with a loop set')
+  assert.equal(await btn('Zoom in').count(), 0, 'zoom is in the More menu at 774 px')
   for (const name of [
     'Return to start',
     'Clear loop',
     'Note names',
+    'Hands: both',
     'Metronome settings',
-    'Zoom out',
-    'Fit staves',
-    'Zoom in',
     'Full screen',
   ])
     assert.ok(await btn(name).isVisible(), `${name} in the bar at 774 px`)
   await page.setViewportSize(vp)
   await page.waitForTimeout(200)
 }
-step('control bar fits the phone width with a loop set, every control in the bar')
+step('774 px with a loop: no overflow, zoom in the More menu, every other control in the bar')
 
 // The bar never scrolls or clips at any width.
 {
@@ -343,6 +344,9 @@ step('control bar never overflows at any width from 900 px to 360 px')
     ['menuitemcheckbox', 'Count-in'],
     ['menuitemcheckbox', 'Accent'],
     ['menuitemcheckbox', 'Loop on'],
+    ['menuitemradio', 'Both hands'],
+    ['menuitemradio', 'Right hand — you play'],
+    ['menuitemradio', 'Left hand — you play'],
   ])
     assert.ok(
       await menu.getByRole(role, { name, exact: true }).isVisible(),
@@ -362,10 +366,18 @@ step('control bar never overflows at any width from 900 px to 360 px')
   await names.click()
   await page.waitForTimeout(150)
   assert.ok((await shown()) > 0, 'note names shown again from the menu')
+  const right = menu.getByRole('menuitemradio', { name: 'Right hand — you play', exact: true })
+  await right.click()
+  await page.waitForTimeout(150)
+  assert.equal(await right.getAttribute('aria-checked'), 'true', 'hand chosen from the menu')
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'detached' })
   await page.setViewportSize(vp)
   await page.waitForTimeout(300)
+  assert.ok(await btn('Hands: you play right').isVisible(), 'bar shows the hand chosen in the menu')
+  await btn('Hands: you play right').click() // → left
+  await btn('Hands: you play left').click() // → both
+  await btn('Hands: both').waitFor()
 }
 step('portrait: no overflow, More menu holds the rest and toggles note names')
 const visibleLabels = await page.$$eval(
@@ -610,6 +622,81 @@ await page.getByRole('switch', { name: 'Loop on' }).click() // loop back on for 
 step('tapping bar 4 during the count-in restarts it in 7/8 and plays from bar 4')
 await shot('04-metronome')
 
+// 7e. Hand practice: the practised hand is silent and its keys are outlined.
+const takeNotes = () => page.evaluate(() => window.__sheetmusikNotes.splice(0))
+const staves = (notes) => [...new Set(notes.map((n) => n.staff))].sort()
+await openMetronome()
+await setSwitch('Count-in', false) // start immediately for these checks
+await closeMetronome()
+await btn('Hands: both').click()
+await btn('Hands: you play right').waitFor()
+await btn('Return to start').click()
+await takeNotes()
+await btn('Play').click()
+const keySamples = []
+for (let i = 0; i < 20; i++) {
+  await page.waitForTimeout(150)
+  keySamples.push(
+    await page.evaluate(() => ({
+      guideRh: document.querySelectorAll('rect.key.guide.rh').length,
+      litRh: document.querySelectorAll('rect.key.lit.rh, rect.key.lit.both').length,
+      litLh: document.querySelectorAll('rect.key.lit.lh').length,
+    })),
+  )
+}
+await btn('Pause').click()
+let notes = await takeNotes()
+assert.ok(notes.length > 0, 'the app played notes')
+assert.deepEqual(staves(notes), [2], `Right mode: only the left hand sounds (${staves(notes)})`)
+assert.ok(
+  keySamples.some((k) => k.guideRh > 0),
+  'right-hand keys are outlined while playing',
+)
+assert.ok(
+  keySamples.every((k) => k.litRh === 0),
+  'no right-hand key is filled in Right mode',
+)
+assert.ok(
+  keySamples.some((k) => k.litLh > 0),
+  'left-hand keys light filled',
+)
+step('Right mode: only the left hand sounds; right-hand keys are outlined, not filled')
+await shot('06-hand-right')
+
+await btn('Hands: you play right').click()
+await btn('Hands: you play left').click()
+await btn('Hands: both').waitFor()
+step('the hand control cycles right → left → both')
+
+await btn('Return to start').click()
+await takeNotes()
+await btn('Play').click()
+await page.waitForTimeout(1500)
+assert.deepEqual(staves(await takeNotes()), [1, 2], 'Both mode: both hands sound')
+assert.equal(
+  await page.evaluate(() => document.querySelectorAll('rect.key.guide').length),
+  0,
+  'no outlined keys in Both mode',
+)
+// Switch to Left while playing: playback continues and only the right hand sounds from then on.
+const cursorBefore = (await geometry()).cursor
+await btn('Hands: both').click()
+await btn('Hands: you play right').click()
+await btn('Hands: you play left').waitFor()
+await page.waitForTimeout(300) // notes already scheduled ahead may still log
+await takeNotes()
+await page.waitForTimeout(2000)
+notes = await takeNotes()
+assert.ok(notes.length > 0, 'still playing after the switch')
+assert.deepEqual(staves(notes), [1], `after switching to Left only the right hand sounds`)
+assert.notEqual((await geometry()).cursor, cursorBefore, 'cursor kept moving')
+await btn('Pause').click()
+step('switching Both → Left mid-play keeps playing; only the right hand sounds after')
+
+await openMetronome()
+await setSwitch('Count-in', true) // back on for the persistence check
+await closeMetronome()
+
 // 8. Persistence: reload and reopen.
 await page.waitForTimeout(600) // settings save is debounced
 await page.reload()
@@ -634,7 +721,8 @@ for (const [name, on] of [
 await page.waitForTimeout(300) // let the popover finish fading in
 await shot('05-metronome-panel')
 await closeMetronome()
-step('tempo, loop, names, zoom and metronome switches restored after reload')
+assert.ok(await btn('Hands: you play left').isVisible(), 'hand choice restored')
+step('tempo, loop, names, zoom, metronome and hand restored after reload')
 
 // 9. Delete with confirm.
 await btn('Back to library').click()
@@ -648,6 +736,23 @@ await page.getByRole('button', { name: "Delete Marriage D' Amour" }).click()
 await btn('Delete').click()
 await page.getByText('No scores yet.').waitFor()
 step('delete with confirm empties the library')
+
+// 10. One-staff score: the hand control is disabled and every note sounds.
+await page
+  .locator('input[type=file]')
+  .setInputFiles(path.resolve('test/fixtures/untitled.musicxml'))
+await page.getByText('untitled', { exact: false }).first().waitFor({ timeout: 30000 })
+await page.locator('li button').first().click()
+await playReady()
+const handBtn = btn('Hands: needs a two-staff piano score')
+assert.ok(await handBtn.isDisabled(), 'hand control disabled for a one-staff score')
+await takeNotes()
+await btn('Play').click()
+await page.waitForTimeout(1500)
+await btn('Pause').click()
+notes = await takeNotes()
+assert.ok(notes.length > 0 && staves(notes).join() === '1', 'one-staff score plays its notes')
+step('one-staff score: hand control disabled, every note sounds')
 
 assert.deepEqual(errors, [])
 console.log('All smoke checks passed')

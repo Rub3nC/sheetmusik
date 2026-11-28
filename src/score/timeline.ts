@@ -56,6 +56,8 @@ export interface Timeline {
   tempos: TempoPoint[]
   hasExplicitTempo: boolean
   endQ: number
+  /** Number of staves (distinct MEI staffDef n). Hand practice needs exactly 2. */
+  staffCount: number
   /** Label for every notehead id (including tied continuations). */
   labels: Map<string, string>
 }
@@ -126,6 +128,12 @@ export function metersByMeasureId(mei: string): Map<string, Meter> {
     if (count > 0 && unit > 0) current = { count, unit }
   }
   return map
+}
+
+/** Number of distinct staves defined in the MEI (`<staffDef n="…">`), at least 1. */
+export function staffCount(mei: string): number {
+  const ns = new Set([...mei.matchAll(/<staffDef\b[^>]*\bn="(\d+)"/g)].map((m) => m[1]))
+  return Math.max(1, ns.size)
 }
 
 export function buildTimeline(raw: RawScore): Timeline {
@@ -203,5 +211,15 @@ export function buildTimeline(raw: RawScore): Timeline {
   }
   if (tempos.length === 0 || tempos[0].atQ > 0) tempos.unshift({ atQ: 0, qpm: DEFAULT_QPM })
 
-  return { title: raw.title, notes, noteheads, bars, tempos, hasExplicitTempo, endQ, labels }
+  return {
+    title: raw.title,
+    notes,
+    noteheads,
+    bars,
+    tempos,
+    hasExplicitTempo,
+    endQ,
+    staffCount: staffCount(mei),
+    labels,
+  }
 }

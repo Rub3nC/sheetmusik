@@ -78,23 +78,35 @@ export class KeyboardView {
     this.layout()
   }
 
-  /** Light exactly these sounding notes. A new note on an already lit key re-triggers it. */
-  setSounding(notes: SoundingNote[]): void {
-    const byKey = new Map<number, SoundingNote[]>()
-    for (const n of notes) {
-      const list = byKey.get(n.midi)
-      if (list) list.push(n)
-      else byKey.set(n.midi, [n])
+  /**
+   * Light exactly these sounding notes (filled). A new note on an already lit key re-triggers it.
+   * `guide` notes are the user's to play (hand practice): their keys are outlined, not filled,
+   * unless the key is also sounding, in which case it shows as sounding.
+   */
+  setSounding(notes: SoundingNote[], guide: SoundingNote[] = []): void {
+    const group = (list: SoundingNote[]) => {
+      const byKey = new Map<number, SoundingNote[]>()
+      for (const n of list) {
+        const l = byKey.get(n.midi)
+        if (l) l.push(n)
+        else byKey.set(n.midi, [n])
+      }
+      return byKey
     }
+    const byKey = group(notes)
+    const guideByKey = group(guide)
     for (const key of this.keys.values()) {
       const sounding = byKey.get(key.midi) ?? []
+      const yours = sounding.length ? [] : (guideByKey.get(key.midi) ?? [])
       const ids = new Set(sounding.map((n) => n.id))
       const attacked = sounding.some((n) => !key.ids.has(n.id))
       const wasLit = key.ids.size > 0
       key.ids = ids
-      const rh = sounding.some((n) => n.staff !== 2)
-      const lh = sounding.some((n) => n.staff === 2)
+      const shown = sounding.length ? sounding : yours
+      const rh = shown.some((n) => n.staff !== 2)
+      const lh = shown.some((n) => n.staff === 2)
       const cls = key.rect.classList
+      cls.toggle('guide', yours.length > 0)
       cls.toggle('rh', rh && !lh)
       cls.toggle('lh', lh && !rh)
       cls.toggle('both', rh && lh)
@@ -108,7 +120,7 @@ export class KeyboardView {
         }
       }
       cls.toggle('lit', sounding.length > 0)
-      key.name.textContent = sounding[0]?.label ?? ''
+      key.name.textContent = shown[0]?.label ?? ''
     }
   }
 

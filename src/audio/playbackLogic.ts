@@ -78,3 +78,18 @@ export function countInTiming(
   const clicks = Array.from({ length: count }, (_, i) => t0 + i * beatSec)
   return { beatSec, clicks, start: t0 + count * beatSec }
 }
+
+export type Hand = 'both' | 'right' | 'left'
+
+/**
+ * The staff the app leaves silent so the user can play it: right hand = upper staff (1),
+ * left hand = lower staff (2). Only for two-staff scores; otherwise everything sounds.
+ */
+export function silentStaff(hand: Hand, staffCount: number): 1 | 2 | null {
+  if (staffCount !== 2) return null
+  return hand === 'right' ? 1 : hand === 'left' ? 2 : null
+}
+
+/** Next mode when the hand control is tapped: both → right → left → both. */
+export const nextHand = (hand: Hand): Hand =>
+  hand === 'both' ? 'right' : hand === 'right' ? 'left' : 'both'

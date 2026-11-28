@@ -56,6 +56,7 @@ describe('Library', () => {
       metronome: false,
       countIn: true,
       accent: true,
+      hand: 'both',
     })
     await saver.flush()
     expect((await lib.get(rec.id))?.settings).toEqual({
@@ -66,6 +67,7 @@ describe('Library', () => {
       metronome: false,
       countIn: true,
       accent: true,
+      hand: 'both',
     })
   })
 
@@ -88,6 +90,14 @@ describe('Library', () => {
       metronome: false,
       countIn: false,
       accent: false,
+      hand: 'both',
     })
+  })
+
+  test('the hand choice round-trips', async () => {
+    const lib = freshLibrary()
+    const rec = await lib.add(sample('Hands'))
+    await lib.updateSettings(rec.id, { ...DEFAULT_SETTINGS, hand: 'left' })
+    expect(withDefaults((await lib.open(rec.id))?.settings).hand).toBe('left')
   })
 })

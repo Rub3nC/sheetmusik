@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest'
 import {
   clampTempoPct,
   countInTiming,
+  nextHand,
+  silentStaff,
   displayedBpm,
   loopQ,
   playFromQ,
@@ -88,5 +90,26 @@ describe('countInTiming', () => {
     expect(c.clicks).toHaveLength(7)
     expect(c.beatSec).toBeCloseTo(0.25)
     expect(c.start).toBeCloseTo(1.75)
+  })
+})
+
+describe('hand practice', () => {
+  test('the practised hand is silent on two-staff scores', () => {
+    expect(silentStaff('right', 2)).toBe(1)
+    expect(silentStaff('left', 2)).toBe(2)
+    expect(silentStaff('both', 2)).toBeNull()
+  })
+
+  test('scores without exactly two staves always play everything', () => {
+    for (const n of [1, 3, 4]) {
+      expect(silentStaff('right', n)).toBeNull()
+      expect(silentStaff('left', n)).toBeNull()
+    }
+  })
+
+  test('tapping cycles both → right → left → both', () => {
+    expect(nextHand('both')).toBe('right')
+    expect(nextHand('right')).toBe('left')
+    expect(nextHand('left')).toBe('both')
   })
 })

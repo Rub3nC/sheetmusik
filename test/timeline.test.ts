@@ -48,6 +48,18 @@ describe('bars', () => {
   })
 })
 
+describe('staffCount', () => {
+  test.each([
+    ['marriage-damour-1-4.musicxml', 2],
+    ['meter-changes.musicxml', 2],
+    ['untitled.musicxml', 1],
+    ['pickup.musicxml', 1],
+    ['no-meter.musicxml', 1],
+  ])('%s has %i staves', async (name, n) => {
+    expect((await timeline(name)).staffCount).toBe(n)
+  })
+})
+
 describe('meters', () => {
   const meters = (t: Timeline) => t.bars.map((b) => `${b.meter.count}/${b.meter.unit}`)
 

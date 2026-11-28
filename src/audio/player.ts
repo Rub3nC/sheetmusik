@@ -8,6 +8,11 @@ import { createClickVoice, metronomeVoice, type ClickVoice } from './click'
 import { countInTiming } from './playbackLogic'
 import { outputLatency, pianoIfLoaded } from './piano'
 
+/** Test hook: when the page defines this array, every note the app sounds is recorded in it. */
+type NoteLog = { midi: number; staff: number; time: number }[]
+const noteLog = (): NoteLog | undefined =>
+  (globalThis as { __sheetmusikNotes?: NoteLog }).__sheetmusikNotes
+
 /** Gap between pressing play and the first count-in click, so the first click is never late. */
 const COUNT_IN_LEAD_SEC = 0.05
 
@@ -32,6 +37,7 @@ export class Player {
   private metronomeOn = false
   private accentOn = false
   private countInOn = false
+  private silentStaff: 1 | 2 | null = null
   private counting: ActiveCountIn | null = null
   onStateChange: (s: PlayerState) => void = () => {}
   onEnded: () => void = () => {}
@@ -55,8 +61,11 @@ export class Player {
       const durTicks = qToTicks(n.offQ - n.onQ)
       tr.schedule(
         (time) => {
+          // Hand practice: the user plays this staff, so the app stays silent for it.
+          if (n.staff === this.silentStaff) return
           const piano = pianoIfLoaded()
           if (!piano) return
+          noteLog()?.push({ midi: n.midi, staff: n.staff, time })
           const seconds = Tone.Ticks(durTicks).toSeconds()
           piano.triggerAttackRelease(
             Tone.Frequency(n.midi, 'midi').toFrequency(),
@@ -213,6 +222,24 @@ export class Player {
   /** Accent beat 1 of each bar (metronome and count-in). */
   setAccent(on: boolean): void {
     this.accentOn = on
+  }
+
+  /**
+   * Leave one staff silent (hand practice), or null to play everything. Takes effect from the next
+   * note; notes of a newly silenced staff that are sounding now are released so that hand stops.
+   */
+  setSilentStaff(staff: 1 | 2 | null): void {
+    if (staff === this.silentStaff) return
+    this.silentStaff = staff
+    const piano = pianoIfLoaded()
+    if (staff === null || !piano || this.state !== 'playing') return
+    const heardQ = this.positionQ()
+    const scheduledQ = ticksToQ(this.transport.ticks)
+    const now = Tone.now()
+    for (const n of this.timeline.notes) {
+      if (n.staff === staff && n.onQ <= scheduledQ && n.offQ > heardQ)
+        piano.triggerRelease(Tone.Frequency(n.midi, 'midi').toFrequency(), now)
+    }
   }
 
   /** Count in one bar each time playback starts. */

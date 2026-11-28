@@ -8,6 +8,7 @@ import {
   loopQ,
   playFromQ,
   returnPositionQ,
+  silentStaff,
 } from '../audio/playbackLogic'
 import { Player, type PlayerState } from '../audio/player'
 import { KeyboardView } from '../keyboard/keyboardView'
@@ -53,6 +54,8 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
   const keyboardViewRef = useRef<KeyboardView | null>(null)
   const playerRef = useRef<Player | null>(null)
   const followingRef = useRef(true)
+  /** Staff the user plays (hand practice), read by the frame loop. */
+  const silentRef = useRef<1 | 2 | null>(null)
   const startBarRef = useRef<number | null>(null)
   useEffect(() => {
     followingRef.current = following
@@ -173,7 +176,13 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
         // During a count-in nothing sounds yet: the cursor waits at the start and nothing lights.
         const playing = player.state === 'playing' && beat === null
         display.setActive(playing ? headIndex.at(q).map((s) => s.id) : [])
-        keyboard.setSounding(playing ? noteIndex.at(q) : [])
+        // Hand practice: the silent staff's notes are the user's to play, shown as outlines.
+        const active = playing ? noteIndex.at(q) : []
+        const silent = silentRef.current
+        keyboard.setSounding(
+          silent ? active.filter((n) => n.staff !== silent) : active,
+          silent ? active.filter((n) => n.staff === silent) : [],
+        )
         if (beat !== lastBeat) {
           lastBeat = beat
           setCountInBeat(beat || null)
@@ -221,6 +230,13 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
     player?.setCountIn(settings.countIn)
     player?.setAccent(settings.accent)
   }, [settings.metronome, settings.countIn, settings.accent, loaded])
+
+  const handAvailable = (timeline?.staffCount ?? 0) === 2
+  useEffect(() => {
+    const silent = timeline ? silentStaff(settings.hand, timeline.staffCount) : null
+    silentRef.current = silent
+    playerRef.current?.setSilentStaff(silent)
+  }, [settings.hand, timeline, loaded])
 
   useEffect(() => {
     const t = loaded?.timeline
@@ -414,6 +430,9 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
             accent: settings.accent,
           }}
           onMetronome={updateSettings}
+          hand={handAvailable ? settings.hand : 'both'}
+          handAvailable={handAvailable}
+          onHand={(hand) => updateSettings({ hand })}
         />
       ) : (
         <div className="controls bg-card border-border flex h-[52px] items-center gap-1 border-b px-1.5">

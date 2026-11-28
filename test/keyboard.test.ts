@@ -56,6 +56,41 @@ describe('KeyboardView', () => {
     expect(key(kb, 76).classList.contains('lit')).toBe(false)
   })
 
+  test('guide notes (hand practice) are outlined, not lit', () => {
+    const kb = make()
+    kb.setSounding(
+      [{ id: 'l', midi: 43, staff: 2, label: 'G' }],
+      [{ id: 'r', midi: 76, staff: 1, label: 'E' }],
+    )
+    const guideKey = key(kb, 76).classList
+    expect(guideKey.contains('guide')).toBe(true)
+    expect(guideKey.contains('rh')).toBe(true)
+    expect(guideKey.contains('lit')).toBe(false)
+    expect(key(kb, 43).classList.contains('lit')).toBe(true)
+    expect(key(kb, 43).classList.contains('guide')).toBe(false)
+  })
+
+  test('a key that is both sounding and a guide shows as sounding', () => {
+    const kb = make()
+    kb.setSounding(
+      [{ id: 'l', midi: 60, staff: 2, label: 'C' }],
+      [{ id: 'r', midi: 60, staff: 1, label: 'C' }],
+    )
+    const cls = key(kb, 60).classList
+    expect(cls.contains('lit')).toBe(true)
+    expect(cls.contains('lh')).toBe(true)
+    expect(cls.contains('guide')).toBe(false)
+  })
+
+  test('an empty guide clears the outlines', () => {
+    const kb = make()
+    kb.setSounding([], [{ id: 'r', midi: 76, staff: 1, label: 'E' }])
+    expect(key(kb, 76).classList.contains('guide')).toBe(true)
+    kb.setSounding([], [])
+    expect(key(kb, 76).classList.contains('guide')).toBe(false)
+    expect(key(kb, 76).classList.contains('rh')).toBe(false)
+  })
+
   test('both hands on one key shows both', () => {
     const kb = make()
     kb.setSounding([
