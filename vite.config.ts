@@ -1,4 +1,6 @@
 /// <reference types="vitest/config" />
+import path from 'node:path'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -6,8 +8,12 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   // GitHub Pages serves the app from /<repo>/; the deploy workflow sets BASE_PATH. Dev and tests use /.
   base: process.env.BASE_PATH ?? '/',
+  resolve: {
+    alias: { '@': path.resolve(import.meta.dirname, './src') },
+  },
   plugins: [
     react(),
+    tailwindcss(),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],

@@ -49,9 +49,18 @@ The service worker, Screen Wake Lock, and audio need a secure context. The phone
 - `src/audio/`: shared sampled piano, synthesised metronome click, Tone.js `Player` (Transport ticks = score position, metronome and count-in), and pure playback rules.
 - `src/keyboard/`: the on-screen keyboard and its viewport planning.
 - `src/library/`: IndexedDB library and MusicXML import.
-- `src/ui/`: React screens (library, practice, control bar), wake lock, and update prompt.
+- `src/ui/`: React screens (library, practice, control bar), the control bar's overflow plan (`toolbarPlan.ts`, `useToolbarLayout.ts`), wake lock, and the update toast.
+- `src/components/ui/`: shadcn/ui components (our copies; edit freely). `src/index.css` holds the theme tokens.
 - `test/`: unit tests and MusicXML fixtures (`marriage-damour-1-4.musicxml` is bars 1–4 of the reference piece).
 - `scripts/`: headless browser checks used by `npm run e2e`.
+
+## UI components
+
+The app chrome uses [shadcn/ui](https://ui.shadcn.com) (Radix primitives on Tailwind CSS v4) with [Lucide](https://lucide.dev) icons. There are no emoji icons. The theme is always dark with a teal primary (`--primary` in `src/index.css`). The score and keyboard keep their own unlayered CSS, so Tailwind's base styles don't touch them.
+
+- Add a component: `npx shadcn@latest add tooltip`. This writes `src/components/ui/tooltip.tsx`.
+- Buttons in the app use the `touch` / `icon-touch` sizes (44 px).
+- The control bar never scrolls. Controls that don't fit move into the ⋯ menu in the order given in `src/ui/toolbarPlan.ts`.
 
 ## Credits
 

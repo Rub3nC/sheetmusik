@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, LocateFixed } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { loadPiano } from '../audio/piano'
 import {
   clampTempoPct,
@@ -361,9 +363,12 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
 
   if (error) {
     return (
-      <div className="practice-error">
+      <div className="flex flex-col items-start gap-4 p-6">
         <p role="alert">{error}</p>
-        <button onClick={onBack}>Back to library</button>
+        <Button size="touch" variant="outline" onClick={onBack}>
+          <ChevronLeft />
+          Back to library
+        </Button>
       </div>
     )
   }
@@ -411,11 +416,11 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
           onMetronome={updateSettings}
         />
       ) : (
-        <div className="controls">
-          <button className="icon" aria-label="Back to library" onClick={onBack}>
-            ‹
-          </button>
-          <span className="title">Loading…</span>
+        <div className="controls bg-card border-border flex h-[52px] items-center gap-1 border-b px-1.5">
+          <Button variant="ghost" size="icon-touch" aria-label="Back to library" onClick={onBack}>
+            <ChevronLeft />
+          </Button>
+          <span className="text-muted-foreground pl-1 text-sm">Loading…</span>
         </div>
       )}
       <div className="score-wrap">
@@ -426,17 +431,27 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
         >
           {!loaded && <div className="loading">Engraving score…</div>}
         </div>
+        {loopSelecting && (
+          <div
+            className="loop-hint bg-primary text-primary-foreground pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full px-3 py-1 text-sm font-medium whitespace-nowrap shadow-md"
+            role="status"
+          >
+            {loopSelecting === 'start' ? 'Tap the first bar of the loop' : 'Tap the last bar'}
+          </div>
+        )}
         {playerState === 'playing' && !following && (
-          <button
-            className="follow"
+          <Button
+            size="touch"
+            className="absolute right-2.5 bottom-2.5 z-10 shadow-lg"
             onClick={() => {
               setFollowing(true)
               const player = playerRef.current
               if (player) displayRef.current?.follow(player.positionQ(), true)
             }}
           >
-            Follow ▸
-          </button>
+            <LocateFixed />
+            Follow
+          </Button>
         )}
         {countInBeat !== null && (
           <div className="count-in" aria-live="off" data-beat={countInBeat} key={countInBeat}>

@@ -61,13 +61,13 @@ console.log('✓ keyboard range moved with the music; lit keys always visible')
 const box = await page.locator('.score-area').boundingBox()
 await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
 await page.mouse.wheel(-5000, 0) // swipe back to the beginning, away from the cursor
-await btn('Follow ▸').waitFor({ timeout: 3000 })
+await btn('Follow').waitFor({ timeout: 3000 })
 await page.waitForTimeout(700) // let the wheel's own smooth scroll settle
 const afterSwipe = await scrollLeft()
 await page.waitForTimeout(2500)
 assert.ok(Math.abs((await scrollLeft()) - afterSwipe) < 5, 'no auto-scroll while follow is off')
 console.log('✓ manual scroll pauses follow and shows the Follow button')
-await btn('Follow ▸').click()
+await btn('Follow').click()
 await page.waitForTimeout(1000)
 const ph = await page.evaluate(() =>
   Number(/translateX\(([-\d.]+)px\)/.exec(document.querySelector('.cursor').style.transform)[1]),

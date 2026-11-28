@@ -1,8 +1,42 @@
-import { useState } from 'react'
+import { useRef, type ReactNode } from 'react'
+import {
+  ChevronLeft,
+  Ellipsis,
+  LoaderCircle,
+  Maximize,
+  Metronome,
+  Minimize,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  Scan,
+  SkipBack,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import { cn } from 'cn'
 import type { LoopSetting } from '../library/db'
 import type { PlayerState } from '../audio/player'
 import { TEMPO_MAX, TEMPO_MIN, TEMPO_STEP } from '../audio/playbackLogic'
 import type { Bar } from '../score/timeline'
+import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
+import { Toggle } from '@/components/ui/toggle'
+import { Switch } from '@/components/ui/switch'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import type { OverflowGroup } from './toolbarPlan'
+import { useToolbarLayout } from './useToolbarLayout'
 
 export type LoopSelecting = null | 'start' | 'end'
 
@@ -39,208 +73,431 @@ export interface MetronomeSwitches {
   accent: boolean
 }
 
+const METRONOME_SWITCHES: { key: keyof MetronomeSwitches; label: string; hint: string }[] = [
+  { key: 'metronome', label: 'Metronome', hint: 'tick on every beat' },
+  { key: 'countIn', label: 'Count-in', hint: '1-2-3-4, then play' },
+  { key: 'accent', label: 'Accent', hint: 'louder beat 1' },
+]
+
+/** Keep a menu open when an item is chosen (zoom steps, checkboxes). */
+const keepOpen = (e: Event) => e.preventDefault()
+
+interface Item {
+  key: string
+  group: OverflowGroup | null
+  node: ReactNode
+}
+
 export function ControlBar(p: Props) {
   const playing = p.playerState === 'playing'
+  const m = p.metronome
   const loopLabel = p.loop
     ? `${p.bars[Math.min(p.loop.startBar, p.loop.endBar)]?.number}–${p.bars[Math.max(p.loop.startBar, p.loop.endBar)]?.number}`
-    : null
+    : 'Loop'
+  const hasLoop = !!p.loop && !p.loopSelecting
 
-  const [panel, setPanel] = useState<{ left: number; top: number } | null>(null)
-  const m = p.metronome
-  const anyOn = m.metronome || m.countIn
+  /** The loop button; `iconOnly` on very narrow bars (the range stays marked on the score). */
+  const loopButton = (iconOnly: boolean) => (
+    <Button
+      variant="ghost"
+      size={iconOnly ? 'icon-touch' : 'touch'}
+      className={cn(
+        'loop-mode tabular-nums',
+        p.loop?.enabled && !p.loopSelecting && 'bg-pressed text-pressed-foreground',
+        p.loopSelecting && 'bg-primary text-primary-foreground animate-pulse',
+      )}
+      onClick={p.onLoopMode}
+      aria-label="Choose loop bars"
+      title={iconOnly && p.loop ? `Loop ${loopLabel}` : undefined}
+    >
+      <Repeat />
+      {!iconOnly && loopLabel}
+    </Button>
+  )
 
-  return (
-    <>
-      <div className="controls">
-        <button className="icon" aria-label="Back to library" onClick={p.onBack}>
-          ‹
-        </button>
-        <button className="icon" aria-label="Return to start" onClick={p.onReturn}>
-          ⏮
-        </button>
-        <button
-          className="icon play"
+  const items: Item[] = [
+    {
+      key: 'back',
+      group: null,
+      node: (
+        <Button variant="ghost" size="icon-touch" aria-label="Back to library" onClick={p.onBack}>
+          <ChevronLeft />
+        </Button>
+      ),
+    },
+    {
+      key: 'return',
+      group: 'edit',
+      node: (
+        <Button variant="ghost" size="icon-touch" aria-label="Return to start" onClick={p.onReturn}>
+          <SkipBack />
+        </Button>
+      ),
+    },
+    {
+      key: 'play',
+      group: null,
+      node: (
+        <Button
+          size="icon-touch"
+          className="play"
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={p.onPlayPause}
           disabled={!p.pianoReady}
           title={p.pianoReady ? undefined : 'Loading piano…'}
         >
-          {!p.pianoReady ? <span className="spinner" aria-hidden /> : playing ? '⏸' : '▶'}
-        </button>
-
-        <div className="group tempo" aria-label="Tempo">
-          <button
-            className="icon"
+          {!p.pianoReady ? (
+            <LoaderCircle className="animate-spin" />
+          ) : playing ? (
+            <Pause className="fill-current" />
+          ) : (
+            <Play className="fill-current" />
+          )}
+        </Button>
+      ),
+    },
+    {
+      key: 'tempo',
+      group: null,
+      node: (
+        <ButtonGroup aria-label="Tempo">
+          <Button
+            variant="outline"
+            size="icon-touch"
             aria-label="Slower"
             onClick={() => p.onTempo(p.tempoPct - TEMPO_STEP)}
             disabled={p.tempoPct <= TEMPO_MIN}
           >
-            −
-          </button>
-          <button
-            className="tempo-value"
+            <Minus />
+          </Button>
+          <Button
+            variant="outline"
+            size="touch"
+            className="tempo-value min-w-16 flex-col gap-0 px-2 text-sm leading-tight tabular-nums"
             onClick={() => p.onTempo(100)}
             aria-label="Reset tempo to 100%"
           >
             <span>{p.tempoPct}%</span>
-            <small>♩={p.bpm}</small>
-          </button>
-          <button
-            className="icon"
+            <span className="text-muted-foreground text-[11px] font-normal">♩={p.bpm}</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="icon-touch"
             aria-label="Faster"
             onClick={() => p.onTempo(p.tempoPct + TEMPO_STEP)}
             disabled={p.tempoPct >= TEMPO_MAX}
           >
-            +
-          </button>
-        </div>
-
-        <div className="group loop">
-          <button
-            className={`loop-mode ${p.loopSelecting ? 'selecting' : ''}`}
-            onClick={p.onLoopMode}
-            aria-label="Choose loop bars"
-          >
-            🔁{' '}
-            {p.loopSelecting === 'start'
-              ? 'Tap first bar'
-              : p.loopSelecting === 'end'
-                ? 'Tap last bar'
-                : (loopLabel ?? 'Loop')}
-          </button>
-          {p.loop && !p.loopSelecting && (
-            <>
-              <button
-                className={`toggle ${p.loop.enabled ? 'on' : ''}`}
-                onClick={p.onLoopToggle}
-                aria-pressed={p.loop.enabled}
+            <Plus />
+          </Button>
+        </ButtonGroup>
+      ),
+    },
+    {
+      key: 'loop',
+      group: null,
+      node: loopButton(false),
+    },
+    ...(hasLoop
+      ? [
+          {
+            key: 'loopSwitch',
+            group: 'compact' as const,
+            node: (
+              <Switch
+                aria-label="Loop on"
+                checked={p.loop!.enabled}
+                onCheckedChange={p.onLoopToggle}
+                className="mx-1"
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(hasLoop
+      ? [
+          {
+            key: 'clear',
+            group: 'edit' as const,
+            node: (
+              <Button
+                variant="ghost"
+                size="icon-touch"
+                aria-label="Clear loop"
+                onClick={p.onLoopClear}
               >
-                {p.loop.enabled ? 'On' : 'Off'}
-              </button>
-              <button className="icon" aria-label="Clear loop" onClick={p.onLoopClear}>
-                ✕
-              </button>
-            </>
-          )}
-        </div>
-
-        <button
-          className={`toggle names ${p.showNames ? 'on' : ''}`}
-          onClick={p.onNames}
-          aria-pressed={p.showNames}
+                <X />
+              </Button>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'names',
+      group: 'practice',
+      node: (
+        <Toggle
+          size="touch"
+          className="names text-base font-bold"
+          aria-label="Note names"
+          pressed={p.showNames}
+          onPressedChange={p.onNames}
         >
-          (G)
-        </button>
-
-        <button
-          className={`toggle metronome-button ${anyOn ? 'on' : ''}`}
-          aria-label="Metronome settings"
-          aria-expanded={panel !== null}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            setPanel(panel ? null : { left: r.left, top: r.bottom + 4 })
-          }}
-        >
-          <MetronomeIcon />
-        </button>
-
-        <div className="group zoom" aria-label="Zoom">
-          <button
-            className="icon"
+          G
+        </Toggle>
+      ),
+    },
+    {
+      key: 'metronome',
+      group: 'practice',
+      node: (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-touch"
+              aria-label="Metronome settings"
+              className={cn((m.metronome || m.countIn) && 'bg-pressed text-pressed-foreground')}
+            >
+              <Metronome />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="metronome-panel w-60 p-1.5" align="start" collisionPadding={8}>
+            {METRONOME_SWITCHES.map((s) => (
+              <label
+                key={s.key}
+                className="hover:bg-muted flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-md px-2.5"
+              >
+                <span className="flex flex-col leading-tight">
+                  <span className="font-medium">{s.label}</span>
+                  <span className="text-muted-foreground text-xs">{s.hint}</span>
+                </span>
+                <Switch
+                  aria-label={s.label}
+                  checked={m[s.key]}
+                  onCheckedChange={(v) => p.onMetronome({ [s.key]: v })}
+                />
+              </label>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ),
+    },
+    {
+      key: 'zoom',
+      group: 'zoom',
+      node: (
+        <ButtonGroup aria-label="Zoom">
+          <Button
+            variant="outline"
+            size="icon-touch"
             aria-label="Zoom out"
             onClick={() => p.onZoom(-1)}
             disabled={!p.canZoomOut}
           >
-            −
-          </button>
-          <button className="icon" aria-label="Fit staves" onClick={() => p.onZoom(0)}>
-            🔍
-          </button>
-          <button
-            className="icon"
+            <ZoomOut />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon-touch"
+            aria-label="Fit staves"
+            onClick={() => p.onZoom(0)}
+          >
+            <Scan />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon-touch"
             aria-label="Zoom in"
             onClick={() => p.onZoom(1)}
             disabled={!p.canZoomIn}
           >
-            +
-          </button>
-        </div>
+            <ZoomIn />
+          </Button>
+        </ButtonGroup>
+      ),
+    },
+    ...(p.fullscreen.supported
+      ? [
+          {
+            key: 'fullscreen',
+            group: 'fullscreen' as const,
+            node: (
+              <Button
+                variant="ghost"
+                size="icon-touch"
+                aria-label={p.fullscreen.active ? 'Exit full screen' : 'Full screen'}
+                onClick={p.onFullscreen}
+              >
+                {p.fullscreen.active ? <Minimize /> : <Maximize />}
+              </Button>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'title',
+      group: 'title',
+      node: <span className="title text-muted-foreground truncate pl-1 text-sm">{p.title}</span>,
+    },
+  ]
 
-        {p.fullscreen.supported && (
-          <button
-            className="icon"
-            aria-label={p.fullscreen.active ? 'Exit full screen' : 'Full screen'}
-            onClick={p.onFullscreen}
-          >
-            {p.fullscreen.active ? '⤡' : '⛶'}
-          </button>
+  const barRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+  const { hidden, showMore } = useToolbarLayout(barRef, measureRef)
+  const isHidden = (g: OverflowGroup | null) => !!g && hidden.has(g)
+
+  return (
+    <div className="relative">
+      <div
+        ref={barRef}
+        className="controls bg-card border-border flex h-[52px] items-center gap-1 overflow-hidden border-b px-1.5"
+      >
+        {items
+          .filter((i) => !isHidden(i.group))
+          .map((i) => (
+            <div
+              key={i.key}
+              data-item={i.key}
+              className={cn(
+                'flex shrink-0 items-center',
+                i.key === 'title' && 'min-w-0 flex-1 shrink',
+              )}
+            >
+              {i.key === 'loop' && hidden.has('compact') ? loopButton(true) : i.node}
+            </div>
+          ))}
+        {showMore && (
+          <MoreMenu
+            p={p}
+            hidden={hidden}
+            hasLoop={hasLoop}
+            className={hidden.has('title') ? 'ml-auto' : undefined}
+          />
         )}
-
-        <span className="title">{p.title}</span>
       </div>
-      {panel && (
-        <>
-          <div className="panel-backdrop" onPointerDown={() => setPanel(null)} />
-          <div
-            className="metronome-panel"
-            role="group"
-            aria-label="Metronome"
-            style={{ left: Math.min(panel.left, window.innerWidth - 248), top: panel.top }}
-          >
-            <Switch
-              label="Metronome"
-              hint="tick on every beat"
-              on={m.metronome}
-              onChange={(v) => p.onMetronome({ metronome: v })}
-            />
-            <Switch
-              label="Count-in"
-              hint="1-2-3-4, then play"
-              on={m.countIn}
-              onChange={(v) => p.onMetronome({ countIn: v })}
-            />
-            <Switch
-              label="Accent"
-              hint="louder beat 1"
-              on={m.accent}
-              onChange={(v) => p.onMetronome({ accent: v })}
-            />
+      {/*
+        Hidden copy at natural widths, for measuring only (not focusable, not announced). The
+        zero-height clipping box keeps it from widening the page: mobile Chrome would otherwise
+        grow the layout viewport to fit it and zoom the whole app out.
+      */}
+      <div
+        aria-hidden
+        inert
+        className="pointer-events-none absolute inset-x-0 top-0 h-0 overflow-hidden"
+      >
+        <div ref={measureRef} className="invisible flex h-[52px] w-max items-center gap-1 px-1.5">
+          {items.map((i) => (
+            <div key={i.key} data-item={i.key} data-group={i.group ?? ''} className="flex shrink-0">
+              {i.node}
+            </div>
+          ))}
+          <div data-compact-for="loop" className="flex shrink-0">
+            {loopButton(true)}
           </div>
-        </>
-      )}
-    </>
+        </div>
+      </div>
+    </div>
   )
 }
 
-function Switch(p: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+/** The More menu holds exactly the groups that left the bar, with the same handlers. */
+function MoreMenu({
+  p,
+  hidden,
+  hasLoop,
+  className,
+}: {
+  p: Props
+  hidden: Set<OverflowGroup>
+  hasLoop: boolean
+  className?: string
+}) {
+  const m = p.metronome
+  const sections: ReactNode[] = []
+  if (hidden.has('zoom'))
+    sections.push(
+      <div key="zoom">
+        <DropdownMenuItem onSelect={keepOpen} onClick={() => p.onZoom(-1)} disabled={!p.canZoomOut}>
+          <ZoomOut /> Zoom out
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={keepOpen} onClick={() => p.onZoom(0)}>
+          <Scan /> Fit staves
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={keepOpen} onClick={() => p.onZoom(1)} disabled={!p.canZoomIn}>
+          <ZoomIn /> Zoom in
+        </DropdownMenuItem>
+      </div>,
+    )
+  if (hidden.has('fullscreen') && p.fullscreen.supported)
+    sections.push(
+      <DropdownMenuItem key="fullscreen" onClick={p.onFullscreen}>
+        {p.fullscreen.active ? <Minimize /> : <Maximize />}
+        {p.fullscreen.active ? 'Exit full screen' : 'Full screen'}
+      </DropdownMenuItem>,
+    )
+  if (hidden.has('practice'))
+    sections.push(
+      <div key="practice">
+        <DropdownMenuCheckboxItem
+          checked={p.showNames}
+          onSelect={keepOpen}
+          onCheckedChange={p.onNames}
+        >
+          Note names
+        </DropdownMenuCheckboxItem>
+        {METRONOME_SWITCHES.map((s) => (
+          <DropdownMenuCheckboxItem
+            key={s.key}
+            checked={m[s.key]}
+            onSelect={keepOpen}
+            onCheckedChange={(v) => p.onMetronome({ [s.key]: v })}
+          >
+            {s.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </div>,
+    )
+  if (hidden.has('compact') && hasLoop)
+    sections.push(
+      <DropdownMenuCheckboxItem
+        key="compact"
+        checked={p.loop!.enabled}
+        onSelect={keepOpen}
+        onCheckedChange={p.onLoopToggle}
+      >
+        Loop on
+      </DropdownMenuCheckboxItem>,
+    )
+  if (hidden.has('edit'))
+    sections.push(
+      <div key="edit">
+        <DropdownMenuItem onClick={p.onReturn}>
+          <SkipBack /> Return to start
+        </DropdownMenuItem>
+        {hasLoop && (
+          <DropdownMenuItem onClick={p.onLoopClear}>
+            <X /> Clear loop
+          </DropdownMenuItem>
+        )}
+      </div>,
+    )
   return (
-    <button
-      className={`switch ${p.on ? 'on' : ''}`}
-      role="switch"
-      aria-checked={p.on}
-      aria-label={p.label}
-      onClick={() => p.onChange(!p.on)}
-    >
-      <span className="switch-text">
-        <span>{p.label}</span>
-        <small>{p.hint}</small>
-      </span>
-      <span className="switch-track" aria-hidden />
-    </button>
-  )
-}
-
-function MetronomeIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
-      <path
-        d="M9 3h6l4 18H5L9 3Z M7.2 15h9.6"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path d="M12 15 17 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-touch"
+          aria-label="More controls"
+          className={cn('shrink-0', className)}
+        >
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" collisionPadding={8} className="min-w-52">
+        {sections.flatMap((s, i) =>
+          i === 0 ? [s] : [<DropdownMenuSeparator key={`sep-${i}`} />, s],
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -30,9 +30,39 @@ page.on('console', (m) => {
   if (m.type() === 'error' && !expectedConsoleErrors.test(m.text()))
     errors.push(`console.error: ${m.text()}`)
 })
+// Buttons show icons, never emoji (♩ in the tempo label is text), and icon-only buttons have names.
+const iconAudit = () =>
+  page.evaluate(() => {
+    const emoji = /\p{Extended_Pictographic}/u
+    const bad = []
+    for (const b of document.querySelectorAll('button, [role="button"], [role="switch"]')) {
+      if (b.closest('[aria-hidden="true"]')) continue // the control bar's measuring copy
+      const text = (b.textContent ?? '').replace('♩', '').trim()
+      const name = b.getAttribute('aria-label') || b.getAttribute('title') || text
+      if (emoji.test(b.textContent ?? '')) bad.push(`emoji in "${b.textContent}"`)
+      if (!name) bad.push(`unnamed button ${b.outerHTML.slice(0, 80)}`)
+    }
+    return bad
+  })
+// The page itself must never be wider than the screen (mobile Chrome would zoom out to fit it).
+const pageOverflow = () =>
+  page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    inner: window.innerWidth,
+  }))
+const assertNoPageOverflow = async (where) => {
+  const o = { ...(await pageOverflow()), viewport: page.viewportSize().width }
+  // On a phone the layout viewport grows to fit wide content, so compare with the real width.
+  assert.ok(
+    o.scroll <= o.viewport && o.inner <= o.viewport,
+    `${where}: page wider than the screen ${JSON.stringify(o)}`,
+  )
+}
 const shot = (name) => page.screenshot({ path: path.join(out, `${name}.png`) })
 const step = (s) => console.log(`✓ ${s}`)
 const btn = (name) => page.getByRole('button', { name, exact: true })
+const loopButton = (label) =>
+  page.getByRole('button', { name: 'Choose loop bars', exact: true }).filter({ hasText: label })
 const playReady = () =>
   page.waitForFunction(
     () => document.querySelector('button[aria-label="Play"]')?.disabled === false,
@@ -87,6 +117,7 @@ assert.ok(await page.getByText('No scores yet.').isVisible())
 await page.locator('input[type=file]').setInputFiles(fixture)
 await page.getByText("Marriage D' Amour").waitFor({ timeout: 30000 })
 step('import from file into empty library')
+assert.deepEqual(await iconAudit(), [], 'library: no emoji, every button named')
 
 // 2. Invalid file shows an error naming the file.
 await page
@@ -102,6 +133,9 @@ await page.getByText("Marriage D' Amour").click()
 await page.locator('.score-content > svg').waitFor({ timeout: 30000 })
 await playReady()
 step('practice view opens; piano loaded')
+assert.deepEqual(await iconAudit(), [], 'practice: no emoji, every button named')
+await assertNoPageOverflow('practice view')
+step('no emoji icons; every icon-only button has a name')
 
 // 3b. Tap a bar while stopped: it becomes the start position; return-to-start goes there.
 await clickBar(3)
@@ -132,7 +166,7 @@ assert.ok(inBar3((await geometry()).cursor), 'return-to-start goes to the select
 step('tapping bar 3 marks it as start and moves the cursor there; return-to-start goes there')
 
 // 4. Note names toggle.
-await btn('(G)').click()
+await btn('Note names').click()
 const labels = await page.$$eval('.note-name', (ts) =>
   ts.map((t) => getComputedStyle(t).display !== 'none' && t.textContent),
 )
@@ -177,6 +211,12 @@ step('zoom in grows the score 25% and keeps the staves in view')
 // 4c. Full screen toggle.
 await btn('Full screen').click()
 await page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 3000 })
+// Popovers render into <body>, which is inside the full-screen element (document.documentElement).
+await btn('Metronome settings').click()
+await page.locator('.metronome-panel').waitFor()
+assert.ok(await page.getByRole('switch', { name: 'Count-in', exact: true }).isVisible())
+await page.keyboard.press('Escape')
+await page.locator('.metronome-panel').waitFor({ state: 'detached' })
 await btn('Exit full screen').click()
 await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 })
 step('full screen enters and exits')
@@ -200,14 +240,26 @@ step('staves stay in view after the score area grows and shrinks')
 // 5. Tempo bounds and display.
 await btn('Slower').click()
 await btn('Slower').click()
-assert.match(await page.locator('.tempo-value').textContent(), /90%.*♩=90/)
+assert.match(await page.locator('.controls .tempo-value').textContent(), /90%.*♩=90/)
 step('tempo 90% shows ♩=90')
 
-// 6. Loop bars 2–3.
+// 6. Loop bars 2–3. While choosing, the instruction shows over the score and the bar keeps its width.
+const barItems = () =>
+  page.evaluate(() =>
+    [...document.querySelector('.controls').children].map(
+      (e) => e.getAttribute('data-item') ?? 'more',
+    ),
+  )
+const itemsBefore = await barItems()
 await btn('Choose loop bars').click()
+await page.locator('.loop-hint', { hasText: 'first bar' }).waitFor()
+assert.deepEqual(await barItems(), itemsBefore, 'bar unchanged while choosing the first bar')
 await clickBar(2)
+await page.locator('.loop-hint', { hasText: 'last bar' }).waitFor()
 await clickBar(3)
-await page.getByText('🔁 2–3').waitFor()
+await loopButton('2–3').waitFor()
+await page.locator('.loop-hint').waitFor({ state: 'detached' })
+step('loop selection prompts over the score without changing the bar')
 const g = await geometry()
 assert.ok(g.loop.shown)
 step('loop 2–3 selected and marked')
@@ -224,10 +276,98 @@ step('loop 2–3 selected and marked')
     overflow <= 0,
     `control bar fits a 774 px wide phone with a loop set (overflow ${overflow})`,
   )
+  assert.equal(await btn('More controls').count(), 0, 'no More menu at 774 px')
+  await assertNoPageOverflow('774×253')
+  for (const name of [
+    'Return to start',
+    'Clear loop',
+    'Note names',
+    'Metronome settings',
+    'Zoom out',
+    'Fit staves',
+    'Zoom in',
+    'Full screen',
+  ])
+    assert.ok(await btn(name).isVisible(), `${name} in the bar at 774 px`)
   await page.setViewportSize(vp)
   await page.waitForTimeout(200)
 }
-step('control bar fits the phone width with a loop set')
+step('control bar fits the phone width with a loop set, every control in the bar')
+
+// The bar never scrolls or clips at any width.
+{
+  const vp = page.viewportSize()
+  const bad = []
+  for (let w = 900; w >= 360; w -= 9) {
+    await page.setViewportSize({ width: w, height: 300 })
+    await page.waitForTimeout(40)
+    const r = await page.evaluate(() => {
+      const c = document.querySelector('.controls')
+      const box = c.getBoundingClientRect()
+      const out = [...c.children].some((e) => e.getBoundingClientRect().right > box.right + 0.5)
+      return { overflow: c.scrollWidth - c.clientWidth, out }
+    })
+    if (r.overflow > 0 || r.out) bad.push({ w, ...r })
+  }
+  assert.deepEqual(
+    bad,
+    [],
+    `control bar never overflows from 900 px down to 360 px: ${JSON.stringify(bad)}`,
+  )
+  await page.setViewportSize(vp)
+  await page.waitForTimeout(200)
+}
+step('control bar never overflows at any width from 900 px to 360 px')
+
+// Portrait: the More menu holds what doesn't fit, and its settings work.
+{
+  const vp = page.viewportSize()
+  await page.setViewportSize({ width: 369, height: 696 })
+  await page.waitForTimeout(300)
+  const overflow = await page.evaluate(() => {
+    const c = document.querySelector('.controls')
+    return c.scrollWidth - c.clientWidth
+  })
+  assert.ok(overflow <= 0, `no overflow in portrait (${overflow})`)
+  await assertNoPageOverflow('portrait 369×696')
+  for (const name of ['Back to library', 'Play', 'Slower', 'Faster', 'Choose loop bars'])
+    assert.ok(await btn(name).isVisible(), `${name} stays in the bar in portrait`)
+  await btn('More controls').click()
+  const menu = page.getByRole('menu')
+  await menu.waitFor()
+  for (const [role, name] of [
+    ['menuitem', 'Zoom in'],
+    ['menuitem', 'Full screen'],
+    ['menuitemcheckbox', 'Note names'],
+    ['menuitemcheckbox', 'Metronome'],
+    ['menuitemcheckbox', 'Count-in'],
+    ['menuitemcheckbox', 'Accent'],
+    ['menuitemcheckbox', 'Loop on'],
+  ])
+    assert.ok(
+      await menu.getByRole(role, { name, exact: true }).isVisible(),
+      `${name} in the More menu`,
+    )
+  const names = menu.getByRole('menuitemcheckbox', { name: 'Note names', exact: true })
+  const shown = () =>
+    page.$$eval(
+      '.note-name',
+      (ts) => ts.filter((t) => getComputedStyle(t).display !== 'none').length,
+    )
+  const before = await shown()
+  await names.click()
+  await page.waitForTimeout(150)
+  assert.equal(await names.getAttribute('aria-checked'), 'false', 'menu reflects the new state')
+  assert.ok((await shown()) === 0 && before > 0, 'note names hidden from the menu')
+  await names.click()
+  await page.waitForTimeout(150)
+  assert.ok((await shown()) > 0, 'note names shown again from the menu')
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'detached' })
+  await page.setViewportSize(vp)
+  await page.waitForTimeout(300)
+}
+step('portrait: no overflow, More menu holds the rest and toggles note names')
 const visibleLabels = await page.$$eval(
   '.note-name',
   (ts) => ts.filter((t) => t.getBoundingClientRect().width > 0).length,
@@ -342,6 +482,8 @@ for (const g of accents.slice(1).map((a, i) => a - accents[i] - 1))
 step('accent falls on beat 1 of each bar only')
 
 await btn('Pause').click()
+// Tone schedules ~0.1 s ahead: a click due just before the pause can still be logged right after it.
+await page.waitForTimeout(250)
 await takeClicks('metronome')
 await page.waitForTimeout(1000)
 assert.equal((await takeClicks('metronome')).length, 0, 'no clicks while paused')
@@ -440,7 +582,7 @@ assert.ok(
 )
 step('pause during the count-in cancels it')
 
-await btn('On').click() // loop off, so a tapped bar plays from there
+await page.getByRole('switch', { name: 'Loop on' }).click() // loop off, so a tapped bar plays from there
 await takeClicks('count-in')
 await btn('Play').click()
 await page.waitForFunction(() => document.querySelector('.count-in')?.textContent === '2')
@@ -464,7 +606,7 @@ assert.ok(
   `playback began at bar 4 (${JSON.stringify({ after, bar4 })})`,
 )
 await btn('Pause').click()
-await btn('Off').click() // loop back on for the persistence check
+await page.getByRole('switch', { name: 'Loop on' }).click() // loop back on for the persistence check
 step('tapping bar 4 during the count-in restarts it in 7/8 and plays from bar 4')
 await shot('04-metronome')
 
@@ -473,9 +615,9 @@ await page.waitForTimeout(600) // settings save is debounced
 await page.reload()
 await page.getByText("Marriage D' Amour").click()
 await playReady()
-assert.match(await page.locator('.tempo-value').textContent(), /90%/)
-await page.getByText('🔁 2–3').waitFor()
-assert.equal(await btn('(G)').getAttribute('aria-pressed'), 'true')
+assert.match(await page.locator('.controls .tempo-value').textContent(), /90%/)
+await loopButton('2–3').waitFor()
+assert.equal(await btn('Note names').getAttribute('aria-pressed'), 'true')
 const m2 = await scoreMetrics()
 assert.ok(Math.abs(m2.svgH / m1.svgH - 1) < 0.02, `zoom restored (${m1.svgH} vs ${m2.svgH})`)
 await openMetronome()
@@ -489,12 +631,19 @@ for (const [name, on] of [
     on,
     `${name} restored`,
   )
+await page.waitForTimeout(300) // let the popover finish fading in
 await shot('05-metronome-panel')
 await closeMetronome()
 step('tempo, loop, names, zoom and metronome switches restored after reload')
 
 // 9. Delete with confirm.
 await btn('Back to library').click()
+await page.getByRole('button', { name: "Delete Marriage D' Amour" }).click()
+const dialog = page.getByRole('alertdialog')
+await dialog.getByText("Delete Marriage D' Amour?").waitFor()
+await btn('Cancel').click()
+await dialog.waitFor({ state: 'detached' })
+assert.ok(await page.getByText("Marriage D' Amour").isVisible(), 'Cancel keeps the score')
 await page.getByRole('button', { name: "Delete Marriage D' Amour" }).click()
 await btn('Delete').click()
 await page.getByText('No scores yet.').waitFor()
