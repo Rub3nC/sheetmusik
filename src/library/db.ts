@@ -15,6 +15,12 @@ export interface PracticeSettings {
   showNames: boolean
   /** Score zoom; 1 = staves fill the score area's height. */
   zoom: number
+  /** Click on every beat while playing. */
+  metronome: boolean
+  /** One bar of clicks before playback starts. */
+  countIn: boolean
+  /** Accent beat 1 of each bar. */
+  accent: boolean
 }
 
 export const DEFAULT_SETTINGS: PracticeSettings = {
@@ -22,6 +28,14 @@ export const DEFAULT_SETTINGS: PracticeSettings = {
   loop: null,
   showNames: false,
   zoom: 1,
+  metronome: false,
+  countIn: false,
+  accent: false,
+}
+
+/** Stored settings completed with defaults, for records saved before a setting existed. */
+export function withDefaults(stored: Partial<PracticeSettings> | undefined): PracticeSettings {
+  return { ...DEFAULT_SETTINGS, ...stored }
 }
 
 export interface ScoreRecord {

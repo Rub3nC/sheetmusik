@@ -2,7 +2,13 @@
 
 A personal piano-practice app for an Android phone on the piano's music stand. It loads a MusicXML score, shows it as one scrolling line, plays it with a sampled piano, labels notes with letter names, loops bars, changes tempo, and lights up the keys on an on-screen keyboard.
 
-Planning lives in `openspec/` (see `openspec/changes/add-practice-player/`).
+The metronome button (next to `(G)`) opens three switches, saved per score:
+
+- **Metronome**: a click on every beat while the music plays. Beats follow the time signature (4/4 → 4, 6/8 → 6, 7/8 → 7).
+- **Count-in**: one bar of clicks (1-2-3-4) before playback starts, in the meter and tempo of the start bar. Pause cancels it.
+- **Accent**: a higher, louder click on beat 1 of each bar.
+
+Planning lives in `openspec/` (see `openspec/changes/add-practice-player/` and `openspec/changes/add-metronome/`).
 
 ## Commands
 
@@ -31,8 +37,8 @@ The service worker, Screen Wake Lock, and audio need a secure context. The phone
 
 ## Project layout
 
-- `src/score/`: Verovio engine (in a Web Worker), the `Timeline` model (notes, bars, tempo, labels, ties), time maths, and the score display (labels, highlights, loop/start markers, follow scrolling).
-- `src/audio/`: shared sampled piano, Tone.js `Player` (Transport ticks = score position), and pure playback rules.
+- `src/score/`: Verovio engine (in a Web Worker), the `Timeline` model (notes, bars with time signatures, tempo, labels, ties), beats, time maths, and the score display (labels, highlights, loop/start markers, follow scrolling).
+- `src/audio/`: shared sampled piano, synthesised metronome click, Tone.js `Player` (Transport ticks = score position, metronome and count-in), and pure playback rules.
 - `src/keyboard/`: the on-screen keyboard and its viewport planning.
 - `src/library/`: IndexedDB library and MusicXML import.
 - `src/ui/`: React screens (library, practice, control bar), wake lock, and update prompt.

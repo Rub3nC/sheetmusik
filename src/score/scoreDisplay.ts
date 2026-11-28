@@ -109,6 +109,14 @@ export class ScoreDisplay {
     return next
   }
 
+  /**
+   * Re-fit after the score area changed size (window resize, full screen, rotation): keep the zoom
+   * level and the horizontal position, and re-centre the staves vertically.
+   */
+  refit(): void {
+    if (!this.isPinching()) this.setZoom(this.zoom)
+  }
+
   /** Two-finger pinch: CSS-scale while moving, one real re-layout on release. */
   private attachPinch(): void {
     const el = this.scroller

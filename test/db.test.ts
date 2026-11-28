@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, test, vi } from 'vitest'
-import { DEFAULT_SETTINGS, Library } from '../src/library/db'
+import { DEFAULT_SETTINGS, Library, withDefaults } from '../src/library/db'
 
 let n = 0
 const freshLibrary = () => new Library(`test-${n++}`)
@@ -47,12 +47,15 @@ describe('Library', () => {
     const lib = freshLibrary()
     const rec = await lib.add(sample('S'))
     const saver = lib.settingsSaver(rec.id, 50)
-    saver.save({ tempoPct: 80, loop: null, showNames: false, zoom: 1 })
+    saver.save({ ...DEFAULT_SETTINGS, tempoPct: 80 })
     saver.save({
       tempoPct: 70,
       loop: { startBar: 3, endBar: 6, enabled: true },
       showNames: true,
       zoom: 1.5,
+      metronome: false,
+      countIn: true,
+      accent: true,
     })
     await saver.flush()
     expect((await lib.get(rec.id))?.settings).toEqual({
@@ -60,6 +63,31 @@ describe('Library', () => {
       loop: { startBar: 3, endBar: 6, enabled: true },
       showNames: true,
       zoom: 1.5,
+      metronome: false,
+      countIn: true,
+      accent: true,
+    })
+  })
+
+  test('a record saved before the metronome settings opens with them off', async () => {
+    const lib = freshLibrary()
+    const rec = await lib.add(sample('Old'))
+    // As stored by the previous version: no metronome fields.
+    await lib.updateSettings(rec.id, {
+      tempoPct: 75,
+      loop: null,
+      showNames: true,
+      zoom: 1.25,
+    } as never)
+    const opened = await lib.open(rec.id)
+    expect(withDefaults(opened?.settings)).toEqual({
+      ...DEFAULT_SETTINGS,
+      tempoPct: 75,
+      showNames: true,
+      zoom: 1.25,
+      metronome: false,
+      countIn: false,
+      accent: false,
     })
   })
 })

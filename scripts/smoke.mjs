@@ -16,6 +16,10 @@ const fixture = path.resolve('test/fixtures/marriage-damour-1-4.musicxml')
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
 const ctx = await browser.newContext({ ...devices['Pixel 7 landscape'] })
 await emulatePhoneLatency(ctx)
+// Record every metronome / count-in click the app schedules (see src/audio/click.ts).
+await ctx.addInitScript(() => {
+  window.__sheetmusikClicks = []
+})
 const page = await ctx.newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -177,6 +181,22 @@ await btn('Exit full screen').click()
 await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 })
 step('full screen enters and exits')
 
+// 4d. When the score area changes size (full screen on a phone, rotation), the staves stay in view.
+const staffInArea = async () => {
+  const m = await scoreMetrics()
+  return m.staffTop >= m.areaTop - 1 && m.staffBottom <= m.areaBottom + 1 ? true : m
+}
+await btn('Fit staves').click() // zoom 1: the staves fit the area exactly
+const vp = page.viewportSize()
+for (const h of [vp.height + 120, vp.height]) {
+  await page.setViewportSize({ width: vp.width, height: h })
+  await page.waitForTimeout(300)
+  const ok = await staffInArea()
+  assert.equal(ok, true, `staves inside the score area at height ${h}: ${JSON.stringify(ok)}`)
+}
+await btn('Zoom in').click() // back to the zoom the persistence check expects
+step('staves stay in view after the score area grows and shrinks')
+
 // 5. Tempo bounds and display.
 await btn('Slower').click()
 await btn('Slower').click()
@@ -191,6 +211,23 @@ await page.getByText('🔁 2–3').waitFor()
 const g = await geometry()
 assert.ok(g.loop.shown)
 step('loop 2–3 selected and marked')
+// The real phone's browser viewport in landscape (Chrome's address bar shown) is 774×253 CSS px.
+{
+  const vp = page.viewportSize()
+  await page.setViewportSize({ width: 774, height: 253 })
+  await page.waitForTimeout(200)
+  const overflow = await page.evaluate(() => {
+    const c = document.querySelector('.controls')
+    return c.scrollWidth - c.clientWidth
+  })
+  assert.ok(
+    overflow <= 0,
+    `control bar fits a 774 px wide phone with a loop set (overflow ${overflow})`,
+  )
+  await page.setViewportSize(vp)
+  await page.waitForTimeout(200)
+}
+step('control bar fits the phone width with a loop set')
 const visibleLabels = await page.$$eval(
   '.note-name',
   (ts) => ts.filter((t) => t.getBoundingClientRect().width > 0).length,
@@ -253,6 +290,184 @@ await page.waitForTimeout(150)
 assert.equal(await page.evaluate(() => document.querySelectorAll('rect.key.lit').length), 0)
 step('pause clears highlights')
 
+// 7b. Metronome: a click per beat, in time, across the loop wrap, accents on downbeats only.
+const takeClicks = (source) =>
+  page.evaluate(
+    (source) => window.__sheetmusikClicks.splice(0).filter((c) => c.source === source),
+    source,
+  )
+const openMetronome = async () => {
+  await btn('Metronome settings').click()
+  await page.locator('.metronome-panel').waitFor()
+}
+const closeMetronome = async () => {
+  await page.mouse.click(5, 300) // the backdrop closes the panel
+  await page.locator('.metronome-panel').waitFor({ state: 'detached' })
+}
+const setSwitch = async (name, on) => {
+  const sw = page.getByRole('switch', { name, exact: true })
+  if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click()
+  assert.equal(await sw.getAttribute('aria-checked'), String(on))
+}
+const beatSec = 60 / 90 // 90% of 100 qpm, quarter-note beats in bars 2–3
+const gaps = (cs) => cs.slice(1).map((c, i) => c.time - cs[i].time)
+
+await openMetronome()
+await setSwitch('Metronome', true)
+await closeMetronome()
+await takeClicks('metronome')
+await btn('Play').click()
+await page.waitForTimeout(6000) // > one 4.7 s pass of bars 2–3, so it wraps
+let clicks = await takeClicks('metronome')
+assert.ok(clicks.length >= 8, `a click per beat (${clicks.length})`)
+for (const g of gaps(clicks))
+  assert.ok(Math.abs(g - beatSec) < 0.01, `clicks one beat apart, also across the wrap (${g})`)
+assert.ok(
+  clicks.every((c) => !c.accented),
+  'no accents while accent is off',
+)
+step(`metronome clicks every beat in time across the loop wrap (${clicks.length} clicks)`)
+
+await openMetronome()
+await setSwitch('Accent', true)
+await closeMetronome()
+await takeClicks('metronome')
+await page.waitForTimeout(5500)
+clicks = await takeClicks('metronome')
+// Bars 2 (4/4) and 3 (3/4) alternate: 3 or 2 unaccented clicks between accents.
+const accents = clicks.flatMap((c, i) => (c.accented ? [i] : []))
+assert.ok(accents.length >= 2, `accents heard (${accents.length})`)
+for (const g of accents.slice(1).map((a, i) => a - accents[i] - 1))
+  assert.ok(g === 3 || g === 2, `accent only on beat 1 (gap ${g}: ${JSON.stringify(accents)})`)
+step('accent falls on beat 1 of each bar only')
+
+await btn('Pause').click()
+await takeClicks('metronome')
+await page.waitForTimeout(1000)
+assert.equal((await takeClicks('metronome')).length, 0, 'no clicks while paused')
+await openMetronome()
+await setSwitch('Metronome', false)
+await closeMetronome()
+await btn('Play').click()
+await page.waitForTimeout(1500)
+assert.equal((await takeClicks('metronome')).length, 0, 'no clicks with the metronome off')
+await btn('Pause').click()
+step('metronome silent when paused or switched off')
+
+// 7c. Count-in: one bar of clicks, the overlay counts 1–4, the cursor and keys wait, then music.
+const sample = () =>
+  page.evaluate(() => {
+    const ph = document.querySelector('.cursor')
+    return {
+      beat: document.querySelector('.count-in')?.textContent ?? null,
+      keys: document.querySelectorAll('rect.key.lit').length,
+      notes: document.querySelectorAll('g.note.active').length,
+      cursor: Number(/translateX\(([-\d.]+)px\)/.exec(ph.style.transform)?.[1]),
+    }
+  })
+const watch = async (ms) => {
+  const out = []
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    out.push(await sample())
+    await page.waitForTimeout(40)
+  }
+  return out
+}
+const beatsShown = (samples) =>
+  samples.map((s) => s.beat).filter((b, i, a) => b !== null && b !== a[i - 1])
+
+await openMetronome()
+await setSwitch('Count-in', true)
+await closeMetronome()
+await btn('Return to start').click()
+await page.waitForTimeout(100)
+const startCursor = (await sample()).cursor
+await takeClicks('count-in')
+await btn('Play').click()
+let samples = await watch(3500) // 4 × 0.67 s + 0.25 s latency + margin
+const countClicks = await takeClicks('count-in')
+assert.equal(countClicks.length, 4, 'four count-in clicks in 4/4')
+assert.deepEqual(
+  countClicks.map((c) => c.accented),
+  [true, false, false, false],
+  'first count-in click accented',
+)
+for (const g of gaps(countClicks)) assert.ok(Math.abs(g - beatSec) < 0.01, `count-in spacing ${g}`)
+assert.deepEqual(beatsShown(samples), ['1', '2', '3', '4'], 'overlay counts 1–4')
+const counting = samples.filter((s) => s.beat !== null)
+assert.ok(
+  counting.every((s) => s.keys === 0 && s.notes === 0 && Math.abs(s.cursor - startCursor) < 1),
+  'cursor waits and nothing lights during the count-in',
+)
+const firstLit = samples.findIndex((s) => s.keys > 0)
+const lastCount = samples.findLastIndex((s) => s.beat !== null)
+assert.ok(firstLit > lastCount, `music starts after the count-in (${firstLit} > ${lastCount})`)
+step('count-in: 4 clicks, overlay 1–4, cursor and keys wait, then the music starts')
+
+samples = await watch(5500)
+assert.ok(
+  samples.every((s) => s.beat === null),
+  'no count-in when the loop wraps',
+)
+assert.ok(
+  samples.some((s, i) => i > 0 && s.cursor < samples[i - 1].cursor - 50),
+  'loop wrapped',
+)
+assert.equal((await takeClicks('count-in')).length, 0, 'no count-in clicks on the wrap')
+await btn('Pause').click()
+step('loop wraps without counting in again')
+
+// 7d. Pausing during the count-in cancels it; tapping a bar restarts it there.
+// (Play resumes where the loop pass was paused, and the count-in starts from there.)
+await page.waitForTimeout(100) // let the cursor settle on the paused position
+const beforePlay = (await sample()).cursor
+await btn('Play').click()
+await page.waitForFunction(() => document.querySelector('.count-in')?.textContent === '2')
+await shot('04-count-in')
+await btn('Pause').click()
+await page.waitForTimeout(100) // the overlay clears on the next frame
+const pausedAt = (await sample()).cursor
+samples = await watch(2000)
+assert.ok(
+  samples.every(
+    (s) => s.beat === null && s.keys === 0 && s.notes === 0 && Math.abs(s.cursor - pausedAt) < 1,
+  ),
+  'pause during the count-in: no music, position unchanged',
+)
+assert.ok(
+  Math.abs(pausedAt - beforePlay) < 1,
+  `still where the count-in started (${pausedAt} vs ${beforePlay})`,
+)
+step('pause during the count-in cancels it')
+
+await btn('On').click() // loop off, so a tapped bar plays from there
+await takeClicks('count-in')
+await btn('Play').click()
+await page.waitForFunction(() => document.querySelector('.count-in')?.textContent === '2')
+await clickBar(4) // 7/8
+samples = await watch(3800) // 7 × 0.33 s + latency + margin
+const restarted = await takeClicks('count-in')
+assert.equal(restarted.slice(-7).length, 7, 'a new count-in')
+assert.equal(restarted.length, 4 + 7, 'first count-in (4), then 7 clicks for the 7/8 bar')
+assert.deepEqual(beatsShown(samples).slice(-7), ['1', '2', '3', '4', '5', '6', '7'])
+const bar4 = await page.evaluate(() => {
+  const content = document.querySelector('.score-content').getBoundingClientRect()
+  const r = document
+    .querySelectorAll('g.measure')[3]
+    .querySelector('g.staff')
+    .getBoundingClientRect()
+  return { left: r.left - content.left, right: r.right - content.left }
+})
+const after = samples.filter((s) => s.beat === null && s.keys > 0).at(-1)
+assert.ok(
+  after && after.cursor >= bar4.left - 8 && after.cursor < bar4.right,
+  `playback began at bar 4 (${JSON.stringify({ after, bar4 })})`,
+)
+await btn('Pause').click()
+await btn('Off').click() // loop back on for the persistence check
+step('tapping bar 4 during the count-in restarts it in 7/8 and plays from bar 4')
+await shot('04-metronome')
+
 // 8. Persistence: reload and reopen.
 await page.waitForTimeout(600) // settings save is debounced
 await page.reload()
@@ -263,7 +478,20 @@ await page.getByText('🔁 2–3').waitFor()
 assert.equal(await btn('(G)').getAttribute('aria-pressed'), 'true')
 const m2 = await scoreMetrics()
 assert.ok(Math.abs(m2.svgH / m1.svgH - 1) < 0.02, `zoom restored (${m1.svgH} vs ${m2.svgH})`)
-step('tempo, loop, names and zoom restored after reload')
+await openMetronome()
+for (const [name, on] of [
+  ['Metronome', 'false'],
+  ['Count-in', 'true'],
+  ['Accent', 'true'],
+])
+  assert.equal(
+    await page.getByRole('switch', { name, exact: true }).getAttribute('aria-checked'),
+    on,
+    `${name} restored`,
+  )
+await shot('05-metronome-panel')
+await closeMetronome()
+step('tempo, loop, names, zoom and metronome switches restored after reload')
 
 // 9. Delete with confirm.
 await btn('Back to library').click()

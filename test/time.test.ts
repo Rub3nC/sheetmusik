@@ -17,9 +17,9 @@ const tempos = [
   { atQ: 4, qpm: 120 },
 ]
 const bars: Bar[] = [
-  { index: 0, number: 1, measureId: 'a', startQ: 0, endQ: 4 },
-  { index: 1, number: 2, measureId: 'b', startQ: 4, endQ: 7.5 }, // 7/8
-  { index: 2, number: 3, measureId: 'c', startQ: 7.5, endQ: 10.5 }, // 6/8
+  { index: 0, number: 1, measureId: 'a', startQ: 0, endQ: 4, meter: { count: 4, unit: 4 } },
+  { index: 1, number: 2, measureId: 'b', startQ: 4, endQ: 7.5, meter: { count: 7, unit: 8 } }, // 7/8
+  { index: 2, number: 3, measureId: 'c', startQ: 7.5, endQ: 10.5, meter: { count: 6, unit: 8 } }, // 6/8
 ]
 
 describe('ticks', () => {

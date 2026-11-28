@@ -10,7 +10,12 @@ import {
 import { Player, type PlayerState } from '../audio/player'
 import { KeyboardView } from '../keyboard/keyboardView'
 import { spanFor } from '../keyboard/layout'
-import { DEFAULT_SETTINGS, type PracticeSettings, type ScoreRecord } from '../library/db'
+import {
+  DEFAULT_SETTINGS,
+  withDefaults,
+  type PracticeSettings,
+  type ScoreRecord,
+} from '../library/db'
 import { library } from '../library/instance'
 import { engraveScore } from '../score/engineClient'
 import { ScoreDisplay } from '../score/scoreDisplay'
@@ -37,6 +42,8 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
   const [loopSelecting, setLoopSelecting] = useState<LoopSelecting>(null)
   const [following, setFollowing] = useState(true)
   const [currentBar, setCurrentBar] = useState(0)
+  /** Count-in beat being heard (1…N), or null when not counting in. */
+  const [countInBeat, setCountInBeat] = useState<number | null>(null)
 
   const scoreRef = useRef<HTMLDivElement>(null)
   const keyboardRef = useRef<HTMLDivElement>(null)
@@ -68,7 +75,7 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
           data: typeof record.data === 'string' ? record.data : record.data.slice(0),
         })
         if (cancelled) return
-        setSettings({ ...DEFAULT_SETTINGS, ...record.settings })
+        setSettings(withDefaults(record.settings))
         setLoaded({ record, svg: raw.svg, timeline: buildTimeline(raw) })
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e))
@@ -152,6 +159,7 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
     let raf = 0
     let last = performance.now()
     let lastBar = -1
+    let lastBeat: number | null = null
     const frame = (now: number) => {
       // Schedule the next frame first: one failing frame must never freeze the display.
       raf = requestAnimationFrame(frame)
@@ -159,9 +167,15 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
       last = now
       try {
         const q = player.positionQ()
-        const playing = player.state === 'playing'
+        const beat = player.countInBeat()
+        // During a count-in nothing sounds yet: the cursor waits at the start and nothing lights.
+        const playing = player.state === 'playing' && beat === null
         display.setActive(playing ? headIndex.at(q).map((s) => s.id) : [])
         keyboard.setSounding(playing ? noteIndex.at(q) : [])
+        if (beat !== lastBeat) {
+          lastBeat = beat
+          setCountInBeat(beat || null)
+        }
         const bar = barIndexAt(t.bars, q)
         keyboard.showRange(barRanges[bar] ?? null)
         keyboard.tick(dt)
@@ -177,7 +191,7 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
     }
     raf = requestAnimationFrame(frame)
 
-    const onResize = () => display.measure()
+    const onResize = () => display.refit()
     window.addEventListener('resize', onResize)
     return () => {
       cancelAnimationFrame(raf)
@@ -198,6 +212,13 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
   useEffect(() => {
     playerRef.current?.setTempoFactor(settings.tempoPct / 100)
   }, [settings.tempoPct, loaded])
+
+  useEffect(() => {
+    const player = playerRef.current
+    player?.setMetronome(settings.metronome)
+    player?.setCountIn(settings.countIn)
+    player?.setAccent(settings.accent)
+  }, [settings.metronome, settings.countIn, settings.accent, loaded])
 
   useEffect(() => {
     const t = loaded?.timeline
@@ -363,7 +384,6 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
           loopSelecting={loopSelecting}
           bars={timeline?.bars ?? []}
           showNames={settings.showNames}
-          following={following}
           onBack={onBack}
           onPlayPause={onPlayPause}
           onReturn={onReturn}
@@ -383,11 +403,12 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
           fullscreen={fullscreen}
           onZoom={onZoom}
           onFullscreen={fullscreen.toggle}
-          onFollow={() => {
-            setFollowing(true)
-            const player = playerRef.current
-            if (player) displayRef.current?.follow(player.positionQ(), true)
+          metronome={{
+            metronome: settings.metronome,
+            countIn: settings.countIn,
+            accent: settings.accent,
           }}
+          onMetronome={updateSettings}
         />
       ) : (
         <div className="controls">
@@ -397,12 +418,31 @@ export function PracticeScreen({ scoreId, onBack }: { scoreId: string; onBack: (
           <span className="title">Loading…</span>
         </div>
       )}
-      <div
-        className={`score-area ${loopSelecting ? 'selecting' : ''}`}
-        ref={scoreRef}
-        onClick={onScoreClick}
-      >
-        {!loaded && <div className="loading">Engraving score…</div>}
+      <div className="score-wrap">
+        <div
+          className={`score-area ${loopSelecting ? 'selecting' : ''}`}
+          ref={scoreRef}
+          onClick={onScoreClick}
+        >
+          {!loaded && <div className="loading">Engraving score…</div>}
+        </div>
+        {playerState === 'playing' && !following && (
+          <button
+            className="follow"
+            onClick={() => {
+              setFollowing(true)
+              const player = playerRef.current
+              if (player) displayRef.current?.follow(player.positionQ(), true)
+            }}
+          >
+            Follow ▸
+          </button>
+        )}
+        {countInBeat !== null && (
+          <div className="count-in" aria-live="off" data-beat={countInBeat} key={countInBeat}>
+            {countInBeat}
+          </div>
+        )}
       </div>
       <div className="keyboard-area" ref={keyboardRef} />
     </div>

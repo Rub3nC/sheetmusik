@@ -23,6 +23,14 @@ export interface NoteheadSpan {
   offQ: number
 }
 
+/** Time signature: `count` beats of note value 1/`unit` (4/4, 6/8, ...). */
+export interface Meter {
+  count: number
+  unit: number
+}
+
+export const DEFAULT_METER: Meter = { count: 4, unit: 4 }
+
 export interface Bar {
   /** 0-based index into Timeline.bars. */
   index: number
@@ -31,6 +39,8 @@ export interface Bar {
   measureId: string
   startQ: number
   endQ: number
+  /** Time signature in force for this bar. */
+  meter: Meter
 }
 
 export interface TempoPoint {
@@ -96,6 +106,28 @@ export function measureNumbers(mei: string): Map<string, number> {
   return map
 }
 
+/**
+ * Map of measure id → time signature in force, from MEI meters in document order. A meter applies
+ * from the next measure on: `<meterSig count unit>` or `meter.count`/`meter.unit` on a scoreDef/staffDef.
+ */
+export function metersByMeasureId(mei: string): Map<string, Meter> {
+  const map = new Map<string, Meter>()
+  let current = DEFAULT_METER
+  for (const m of mei.matchAll(/<(measure|meterSig|scoreDef|staffDef)\b([^>]*)>/g)) {
+    const attrs = m[2]
+    if (m[1] === 'measure') {
+      const id = /xml:id="([^"]+)"/.exec(attrs)?.[1]
+      if (id) map.set(id, current)
+      continue
+    }
+    const prefix = m[1] === 'meterSig' ? '' : 'meter\\.'
+    const count = Number(new RegExp(`\\b${prefix}count="(\\d+)"`).exec(attrs)?.[1])
+    const unit = Number(new RegExp(`\\b${prefix}unit="(\\d+)"`).exec(attrs)?.[1])
+    if (count > 0 && unit > 0) current = { count, unit }
+  }
+  return map
+}
+
 export function buildTimeline(raw: RawScore): Timeline {
   const { timemap, mei } = raw
   const endQ = Math.max(...timemap.map((e) => e.qstamp))
@@ -149,6 +181,7 @@ export function buildTimeline(raw: RawScore): Timeline {
 
   // Bars from measure starts.
   const numbers = measureNumbers(mei)
+  const meters = metersByMeasureId(mei)
   const starts = timemap.filter((e) => e.measureOn)
   const bars: Bar[] = starts.map((e, index) => ({
     index,
@@ -156,6 +189,7 @@ export function buildTimeline(raw: RawScore): Timeline {
     measureId: e.measureOn!,
     startQ: e.qstamp,
     endQ: starts[index + 1]?.qstamp ?? endQ,
+    meter: meters.get(e.measureOn!) ?? DEFAULT_METER,
   }))
 
   // Tempo: Verovio reports 120 when the score has none; our default is 100.

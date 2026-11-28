@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   clampTempoPct,
+  countInTiming,
   displayedBpm,
   loopQ,
   playFromQ,
@@ -63,5 +64,29 @@ describe('play position', () => {
   })
   test('restarts from bar 1 at the end of the piece', () => {
     expect(playFromQ(t, 14.5, null, false)).toBe(0)
+  })
+})
+
+describe('countInTiming', () => {
+  test('4/4 at 100 qpm, 100%: clicks 0.6 s apart and music 0.6 s after the fourth', () => {
+    const c = countInTiming(10, 4, 1, 100, 1)
+    expect(c.beatSec).toBeCloseTo(0.6)
+    c.clicks.forEach((t, i) => expect(t).toBeCloseTo(10 + i * 0.6))
+    expect(c.clicks).toHaveLength(4)
+    expect(c.start).toBeCloseTo(12.4)
+    expect(c.start - c.clicks[3]).toBeCloseTo(0.6)
+  })
+
+  test('50% tempo doubles the spacing and the length', () => {
+    const c = countInTiming(0, 4, 1, 100, 0.5)
+    expect(c.beatSec).toBeCloseTo(1.2)
+    expect(c.start).toBeCloseTo(4.8)
+  })
+
+  test('7/8 counts seven eighth notes', () => {
+    const c = countInTiming(0, 7, 0.5, 120, 1)
+    expect(c.clicks).toHaveLength(7)
+    expect(c.beatSec).toBeCloseTo(0.25)
+    expect(c.start).toBeCloseTo(1.75)
   })
 })

@@ -1,9 +1,23 @@
 // Plays a Timeline on the Tone.js Transport. Transport ticks = score position (PPQ per quarter note),
 // so tempo scaling is a bpm change and looping uses the Transport's native, gapless loop.
 import * as Tone from 'tone'
+import { allBeats, countIn } from '../score/beats'
 import { PPQ, qToTicks, tempoAt, ticksToQ } from '../score/time'
 import type { Timeline } from '../score/timeline'
+import { createClickVoice, metronomeVoice, type ClickVoice } from './click'
+import { countInTiming } from './playbackLogic'
 import { outputLatency, pianoIfLoaded } from './piano'
+
+/** Gap between pressing play and the first count-in click, so the first click is never late. */
+const COUNT_IN_LEAD_SEC = 0.05
+
+interface ActiveCountIn {
+  voice: ClickVoice
+  /** Audio-context time of the first click. */
+  firstClick: number
+  beatSec: number
+  count: number
+}
 
 export type PlayerState = 'stopped' | 'playing' | 'paused'
 
@@ -15,6 +29,10 @@ export class Player {
   state: PlayerState = 'stopped'
   private startedAt = 0
   private startTicks = 0
+  private metronomeOn = false
+  private accentOn = false
+  private countInOn = false
+  private counting: ActiveCountIn | null = null
   onStateChange: (s: PlayerState) => void = () => {}
   onEnded: () => void = () => {}
 
@@ -51,6 +69,16 @@ export class Player {
       )
     }
 
+    // Metronome: a click on every beat, sounding only while switched on (read when each beat fires).
+    for (const beat of allBeats(t)) {
+      tr.schedule(
+        (time) => {
+          if (this.metronomeOn) metronomeVoice().click(time, this.accentOn && beat.downbeat)
+        },
+        `${qToTicks(beat.q)}i`,
+      )
+    }
+
     // Re-assert the tempo at every bar start and tempo change, so seeks and loop wraps
     // always run at the right tempo.
     const points = new Set([...t.bars.map((b) => b.startQ), ...t.tempos.map((p) => p.atQ)])
@@ -81,8 +109,58 @@ export class Player {
   }
 
   private halt(): void {
+    this.cancelCountIn()
     this.transport.pause()
     pianoIfLoaded()?.releaseAll()
+  }
+
+  /**
+   * Silence a count-in and drop its pending Transport start. Tone ignores pause() before a scheduled
+   * start, so the Transport is stopped (which cancels it) and the start position restored.
+   */
+  private cancelCountIn(): void {
+    const c = this.counting
+    if (!c) return
+    this.counting = null
+    c.voice.dispose()
+    if (Tone.now() < this.startedAt) {
+      this.transport.stop()
+      this.transport.ticks = this.startTicks
+    }
+  }
+
+  /** Start the Transport from its current position, after a count-in when that is switched on. */
+  private start(withCountIn: boolean): void {
+    const tr = this.transport
+    const q = ticksToQ(tr.ticks)
+    const qpm = tempoAt(this.timeline.tempos, q)
+    tr.bpm.value = qpm * this.factor
+    if (!withCountIn) {
+      this.markStart()
+      tr.start()
+      return
+    }
+    const { count, beatQ } = countIn(this.timeline, q)
+    const timing = countInTiming(Tone.now() + COUNT_IN_LEAD_SEC, count, beatQ, qpm, this.factor)
+    const voice = createClickVoice('count-in')
+    timing.clicks.forEach((time, i) => voice.click(time, this.accentOn && i === 0))
+    this.counting = { voice, firstClick: timing.clicks[0], beatSec: timing.beatSec, count }
+    this.startTicks = tr.ticks
+    this.startedAt = timing.start
+    tr.start(timing.start, `${this.startTicks}i`)
+  }
+
+  /**
+   * The count-in beat being heard (1…N), 0 while waiting for the first click to be heard,
+   * or null when not counting in.
+   */
+  countInBeat(): number | null {
+    const c = this.counting
+    if (!c || this.state !== 'playing') return null
+    const heardAt = Tone.immediate() - outputLatency()
+    if (heardAt >= this.startedAt) return null
+    if (heardAt < c.firstClick) return 0
+    return Math.min(c.count, Math.floor((heardAt - c.firstClick) / c.beatSec + 1e-6) + 1)
   }
 
   /** Current position in score quarter notes, as heard (compensated for output latency). */
@@ -106,27 +184,40 @@ export class Player {
     this.startTicks = this.transport.ticks
   }
 
-  /** Jump to a position. Sounding notes are silenced; playback continues if playing. */
+  /**
+   * Jump to a position. Sounding notes are silenced; playback continues if playing.
+   * During a count-in, the count-in restarts at the new position.
+   */
   seek(q: number): void {
     const tr = this.transport
     const wasPlaying = this.state === 'playing'
+    const wasCounting = this.countInBeat() !== null
     if (wasPlaying) this.halt()
     tr.ticks = qToTicks(q)
     tr.bpm.value = tempoAt(this.timeline.tempos, q) * this.factor
-    if (wasPlaying) {
-      this.markStart()
-      tr.start()
-    }
+    if (wasPlaying) this.start(wasCounting)
   }
 
   play(fromQ?: number): void {
     if (this.state === 'playing') return
     if (fromQ !== undefined) this.transport.ticks = qToTicks(fromQ)
-    this.transport.bpm.value =
-      tempoAt(this.timeline.tempos, ticksToQ(this.transport.ticks)) * this.factor
-    this.markStart()
-    this.transport.start()
+    this.start(this.countInOn)
     this.setState('playing')
+  }
+
+  /** Click on every beat while playing. Takes effect from the next beat. */
+  setMetronome(on: boolean): void {
+    this.metronomeOn = on
+  }
+
+  /** Accent beat 1 of each bar (metronome and count-in). */
+  setAccent(on: boolean): void {
+    this.accentOn = on
+  }
+
+  /** Count in one bar each time playback starts. */
+  setCountIn(on: boolean): void {
+    this.countInOn = on
   }
 
   pause(): void {
@@ -162,6 +253,7 @@ export class Player {
   }
 
   dispose(): void {
+    this.cancelCountIn()
     const tr = this.transport
     tr.stop()
     tr.cancel(0)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildTimeline, noteLabel, type Timeline } from '../src/score/timeline'
+import { buildTimeline, metersByMeasureId, noteLabel, type Timeline } from '../src/score/timeline'
 import { loadFixture } from './helpers/verovio'
 
 const timeline = async (name: string): Promise<Timeline> => buildTimeline(await loadFixture(name))
@@ -45,6 +45,48 @@ describe('bars', () => {
   test('reference piece: 4/4, 4/4, 3/4, 7/8', async () => {
     const t = await timeline('marriage-damour-1-4.musicxml')
     expect(t.bars.map((b) => b.endQ - b.startQ)).toEqual([4, 4, 3, 3.5])
+  })
+})
+
+describe('meters', () => {
+  const meters = (t: Timeline) => t.bars.map((b) => `${b.meter.count}/${b.meter.unit}`)
+
+  test('every bar carries the time signature in force: 4/4 → 7/8 → 12/8', async () => {
+    expect(meters(await timeline('meter-changes.musicxml'))).toEqual(['4/4', '7/8', '12/8'])
+  })
+
+  test('reference piece: 4/4, 4/4, 3/4, 7/8', async () => {
+    expect(meters(await timeline('marriage-damour-1-4.musicxml'))).toEqual([
+      '4/4',
+      '4/4',
+      '3/4',
+      '7/8',
+    ])
+  })
+
+  test('pickup bar is one beat long, then full 4/4 bars', async () => {
+    const t = await timeline('pickup.musicxml')
+    expect(t.bars.map((b) => [b.number, b.endQ - b.startQ])).toEqual([
+      [0, 1],
+      [1, 4],
+      [2, 4],
+    ])
+    expect(meters(t)).toEqual(['4/4', '4/4', '4/4'])
+  })
+
+  test('no time signature defaults to 4/4', async () => {
+    expect(meters(await timeline('no-meter.musicxml'))).toEqual(['4/4', '4/4'])
+  })
+
+  test('meter attributes on scoreDef are read too', () => {
+    const mei =
+      '<scoreDef meter.count="3" meter.unit="4"><staffGrp/></scoreDef>' +
+      '<measure xml:id="a" n="1"></measure>' +
+      '<scoreDef meter.count="6" meter.unit="8"/><measure xml:id="b" n="2"></measure>'
+    expect([...metersByMeasureId(mei)]).toEqual([
+      ['a', { count: 3, unit: 4 }],
+      ['b', { count: 6, unit: 8 }],
+    ])
   })
 })
 

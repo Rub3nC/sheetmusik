@@ -56,3 +56,25 @@ export function playFromQ(
 export function displayedBpm(scoreQpm: number, tempoPct: number): number {
   return Math.round((scoreQpm * tempoPct) / 100)
 }
+
+export interface CountInTiming {
+  /** Seconds between clicks. */
+  beatSec: number
+  /** Audio-context time of each click. */
+  clicks: number[]
+  /** Audio-context time the music starts: one beat after the last click. */
+  start: number
+}
+
+/** Click and music-start times for a count-in of `count` beats of `beatQ` quarter notes, starting at `t0`. */
+export function countInTiming(
+  t0: number,
+  count: number,
+  beatQ: number,
+  scoreQpm: number,
+  factor: number,
+): CountInTiming {
+  const beatSec = (beatQ * 60) / (scoreQpm * factor)
+  const clicks = Array.from({ length: count }, (_, i) => t0 + i * beatSec)
+  return { beatSec, clicks, start: t0 + count * beatSec }
+}

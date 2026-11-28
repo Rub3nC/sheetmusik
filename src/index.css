@@ -141,9 +141,15 @@ button.toggle.on {
 .practice > .rotate-hint {
   flex: none;
 }
-.practice > .score-area {
+.practice > .score-wrap {
   flex: 1 1 0;
   min-height: 0;
+  position: relative;
+  display: flex;
+}
+.score-wrap > .score-area {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .practice > .keyboard-area {
   flex: none;
@@ -166,8 +172,8 @@ button.toggle.on {
 .controls {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 4px;
+  padding: 4px 6px;
   background: var(--panel);
   overflow-x: auto;
   scrollbar-width: none;
@@ -181,6 +187,7 @@ button.toggle.on {
 }
 .controls .group button {
   background: transparent;
+  padding: 0 6px;
 }
 .controls .play {
   background: var(--accent);
@@ -191,7 +198,7 @@ button.toggle.on {
   flex-direction: column;
   align-items: center;
   line-height: 1.1;
-  min-width: 64px;
+  min-width: 56px;
 }
 .tempo-value small {
   color: var(--muted);
@@ -212,9 +219,15 @@ button.toggle.on {
 .controls .names {
   font-weight: 700;
 }
-.controls .follow {
+.score-wrap > .follow {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 5;
   background: var(--rh);
   color: white;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
 }
 .controls .title {
   margin-left: auto;
@@ -409,4 +422,95 @@ g.note.active .note-name {
   border: 1px solid var(--panel-2);
   border-radius: 12px;
   z-index: 10;
+}
+
+/* Metronome */
+.controls .metronome-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+.metronome-panel {
+  position: fixed;
+  z-index: 21;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--panel);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  min-height: 48px;
+}
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.switch-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.switch-track {
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--panel);
+  transition: background 0.15s;
+}
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+.switch.on .switch-track {
+  background: var(--accent);
+}
+.switch.on .switch-track::after {
+  transform: translateX(16px);
+  background: #062018;
+}
+.count-in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: min(40vh, 160px);
+  font-weight: 700;
+  color: var(--rh);
+  opacity: 0.85;
+  text-shadow: 0 2px 12px rgb(255 255 255 / 0.8);
+  animation: count-pop 0.25s ease-out;
+}
+@keyframes count-pop {
+  from {
+    transform: scale(1.25);
+    opacity: 0.4;
+  }
 }
