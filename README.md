@@ -22,6 +22,14 @@ Planning lives in `openspec/` (see `openspec/changes/add-practice-player/` and `
 | `npm run format`  | Format with Prettier                                                                                                          |
 | `npm run e2e`     | Build, then run headless browser checks (phone-landscape emulation): practice flow, follow/keyboard, offline + installability |
 
+## Deploying (GitHub Pages)
+
+Every push to `main` runs `.github/workflows/deploy.yml`. It lints, checks formatting, runs the unit tests, builds with `BASE_PATH=/<repo>/`, and publishes `dist/` to GitHub Pages. The app is then at `https://<user>.github.io/<repo>/`. On the phone, open that address in Chrome and choose **⋮ → Install app**. After the first load it works offline.
+
+One-time setup: in the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+
+To check a Pages build locally, run `BASE_PATH=/sheetmusik/ npm run build` and serve `dist/` under `/sheetmusik/`.
+
 ## Developing on the phone
 
 The service worker, Screen Wake Lock, and audio need a secure context. The phone therefore loads the dev server as `localhost` through USB port forwarding, rather than over the LAN IP:
