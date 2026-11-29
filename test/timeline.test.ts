@@ -147,3 +147,59 @@ describe('tempo', () => {
     expect(t.tempos).toEqual([{ atQ: 0, qpm: 100 }])
   })
 })
+
+describe('repeats', () => {
+  // Bars 1 | :2 3: | 4 in 2/4, played 1 2 3 2 3 4. Bar 1's D is tied into bar 2.
+  test('repeated bars are played again, in performance order', async () => {
+    const t = await timeline('repeat.musicxml')
+    expect(t.bars.map((b) => [b.number, b.startQ, b.endQ])).toEqual([
+      [1, 0, 2],
+      [2, 2, 4],
+      [3, 4, 6],
+      [2, 6, 8],
+      [3, 8, 10],
+      [4, 10, 12],
+    ])
+    expect(t.notes.map((n) => [n.label, n.onQ, n.offQ])).toEqual([
+      ['C', 0, 1],
+      ['D', 1, 3], // tied into bar 2
+      ['F', 3, 4],
+      ['G', 4, 5],
+      ['A', 5, 6],
+      ['D', 6, 7], // second time the tie's start is not replayed: a fresh attack
+      ['F', 7, 8],
+      ['G', 8, 9],
+      ['A', 9, 10],
+      ['B', 10, 12],
+    ])
+  })
+
+  test('the second pass points back at the drawn bars and noteheads', async () => {
+    const raw = await loadFixture('repeat.musicxml')
+    const t = buildTimeline(raw)
+    const drawn = new Set([...raw.svg.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))
+    for (const b of t.bars) expect(drawn.has(b.measureId)).toBe(true)
+    for (const h of t.noteheads) expect(drawn.has(h.id)).toBe(true)
+    expect(t.bars[3].measureId).toBe(t.bars[1].measureId)
+    // Bar 2 is drawn once but sounds twice: its F notehead lights at both passes.
+    const fId = t.notes.find((n) => n.label === 'F')!.id
+    expect(t.noteheads.filter((h) => h.id === fId).map((h) => h.onQ)).toEqual([3, 7])
+    expect(t.notes.every((n) => t.labels.has(n.id.replace(/-rend\d+$/, '')))).toBe(true)
+  })
+
+  test('each pass is a separate note event (keyboard re-attacks need unique ids)', async () => {
+    const t = await timeline('repeat.musicxml')
+    expect(new Set(t.notes.map((n) => n.id)).size).toBe(t.notes.length)
+  })
+
+  test('first and second endings', async () => {
+    const t = await timeline('repeat-endings.musicxml')
+    expect(t.bars.map((b) => b.number)).toEqual([1, 2, 1, 3])
+    expect(t.notes.map((n) => [n.label, n.onQ, n.offQ])).toEqual([
+      ['C', 0, 2],
+      ['D', 2, 4],
+      ['C', 4, 6],
+      ['E', 6, 8],
+    ])
+  })
+})

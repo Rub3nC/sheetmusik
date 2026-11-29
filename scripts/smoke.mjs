@@ -754,6 +754,33 @@ notes = await takeNotes()
 assert.ok(notes.length > 0 && staves(notes).join() === '1', 'one-staff score plays its notes')
 step('one-staff score: hand control disabled, every note sounds')
 
+// 11. Repeats: bars 1 |: 2 3 :| 4 sound 1 2 3 2 3 4, and the second pass lights the drawn notes.
+await btn('Back to library').click()
+await page.locator('input[type=file]').setInputFiles(path.resolve('test/fixtures/repeat.musicxml'))
+await page.getByText('Repeat', { exact: true }).click({ timeout: 30000 })
+await playReady()
+await takeNotes()
+await btn('Play').click()
+const t0 = Date.now()
+const lit = []
+while (Date.now() - t0 < 8000) {
+  lit.push({ at: Date.now() - t0, n: await page.locator('g.note.active').count() })
+  await page.waitForTimeout(100)
+}
+notes = await takeNotes()
+assert.deepEqual(
+  notes.map((n) => n.midi),
+  [60, 62, 65, 67, 69, 62, 65, 67, 69, 71],
+  'every note of both passes sounds',
+)
+// 100 qpm: the second pass runs 3.6–6.0 s after play.
+const secondPass = lit.filter((s) => s.at > 3900 && s.at < 5800)
+assert.ok(
+  secondPass.length > 5 && secondPass.every((s) => s.n > 0),
+  'noteheads light during the second pass',
+)
+step('repeats: the repeated bars sound again and light the drawn notes')
+
 assert.deepEqual(errors, [])
 console.log('All smoke checks passed')
 await browser.close()

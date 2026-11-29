@@ -6,7 +6,10 @@ export const DEFAULT_QPM = 100
 
 /** One audible note. Tied notes are merged into a single event. */
 export interface NoteEvent {
-  /** Id of the first notehead of the tie chain. */
+  /**
+   * Unique per sounding: the first notehead of the tie chain, with a `-rend<N>` suffix on repeat
+   * passes. `drawnId(id)` gives the notehead in the score.
+   */
   id: string
   midi: number
   label: string
@@ -32,10 +35,11 @@ export interface Meter {
 export const DEFAULT_METER: Meter = { count: 4, unit: 4 }
 
 export interface Bar {
-  /** 0-based index into Timeline.bars. */
+  /** 0-based index into Timeline.bars (performance order: a repeated bar appears once per pass). */
   index: number
   /** Number displayed in the score (from the file), usually index + 1. */
   number: number
+  /** The drawn measure (the same for every pass of a repeated bar). */
   measureId: string
   startQ: number
   endQ: number
@@ -136,11 +140,19 @@ export function staffCount(mei: string): number {
   return Math.max(1, ns.size)
 }
 
+/**
+ * Verovio expands repeats in the timemap: the 2nd, 3rd… pass through a bar uses copies of the drawn
+ * ids with a `-rend<N>` suffix. `drawnId` maps such a copy back to the element in the SVG/MEI.
+ */
+const PASS_SUFFIX = /-rend\d+$/
+export const drawnId = (id: string): string => id.replace(PASS_SUFFIX, '')
+const passSuffix = (id: string): string => PASS_SUFFIX.exec(id)?.[0] ?? ''
+
 export function buildTimeline(raw: RawScore): Timeline {
   const { timemap, mei } = raw
   const endQ = Math.max(...timemap.map((e) => e.qstamp))
 
-  // Note on/off positions from the timemap.
+  // Note on/off positions from the timemap, per pass (ids keep their `-rend<N>` suffix here).
   const onQ = new Map<string, number>()
   const offQ = new Map<string, number>()
   for (const e of timemap) {
@@ -150,55 +162,63 @@ export function buildTimeline(raw: RawScore): Timeline {
 
   const staffs = staffByNoteId(mei)
   const ties = tiesFromMei(mei)
-  const tieTargets = new Set(ties.values())
+  const tieStartOf = new Map([...ties].map(([start, end]) => [end, start]))
   const labels = new Map<string, string>()
   const noteheads: NoteheadSpan[] = []
   const rawById = new Map(raw.notes.map((n) => [n.id, n]))
-
-  for (const n of raw.notes) {
-    labels.set(n.id, noteLabel(n.pname, n.oct, n.midi))
-    const on = onQ.get(n.id)
-    if (on === undefined) continue // e.g. grace notes without timing
-    noteheads.push({ id: n.id, onQ: on, offQ: offQ.get(n.id) ?? endQ })
-  }
+  for (const n of raw.notes) labels.set(n.id, noteLabel(n.pname, n.oct, n.midi))
 
   const notes: NoteEvent[] = []
-  for (const n of raw.notes) {
-    if (tieTargets.has(n.id)) continue // continuation of a tie: not re-attacked
-    const on = onQ.get(n.id)
-    if (on === undefined) continue
-    let last = n.id
+  for (const [played, on] of onQ) {
+    const id = drawnId(played)
+    const n = rawById.get(id)
+    if (!n) continue
+    const pass = passSuffix(played)
+    noteheads.push({ id, onQ: on, offQ: offQ.get(played) ?? endQ })
+
+    // Continuation of a tie: not re-attacked, unless its start isn't played in this pass
+    // (a tie into a repeated section, second time round).
+    const start = tieStartOf.get(id)
+    if (start !== undefined && onQ.has(start + pass)) continue
+    let last = id
+    let lastPlayed = played
     const seen = new Set([last])
     while (ties.has(last)) {
       const next = ties.get(last)!
       if (seen.has(next) || rawById.get(next)?.midi !== n.midi) break
+      const nextPlayed = [next + pass, next].find((p) => offQ.has(p))
+      if (nextPlayed === undefined) break
       seen.add(next)
       last = next
+      lastPlayed = nextPlayed
     }
     notes.push({
-      id: n.id,
+      id: played,
       midi: n.midi,
-      label: labels.get(n.id)!,
-      staff: staffs.get(n.id) ?? 1,
+      label: labels.get(id)!,
+      staff: staffs.get(id) ?? 1,
       onQ: on,
-      offQ: offQ.get(last) ?? endQ,
+      offQ: offQ.get(lastPlayed) ?? endQ,
     })
   }
   notes.sort((a, b) => a.onQ - b.onQ || a.midi - b.midi)
   noteheads.sort((a, b) => a.onQ - b.onQ)
 
-  // Bars from measure starts.
+  // Bars from measure starts, in performance order: a repeated bar appears once per pass.
   const numbers = measureNumbers(mei)
   const meters = metersByMeasureId(mei)
   const starts = timemap.filter((e) => e.measureOn)
-  const bars: Bar[] = starts.map((e, index) => ({
-    index,
-    number: numbers.get(e.measureOn!) ?? index + 1,
-    measureId: e.measureOn!,
-    startQ: e.qstamp,
-    endQ: starts[index + 1]?.qstamp ?? endQ,
-    meter: meters.get(e.measureOn!) ?? DEFAULT_METER,
-  }))
+  const bars: Bar[] = starts.map((e, index) => {
+    const measureId = drawnId(e.measureOn!)
+    return {
+      index,
+      number: numbers.get(measureId) ?? index + 1,
+      measureId,
+      startQ: e.qstamp,
+      endQ: starts[index + 1]?.qstamp ?? endQ,
+      meter: meters.get(measureId) ?? DEFAULT_METER,
+    }
+  })
 
   // Tempo: Verovio reports 120 when the score has none; our default is 100.
   const hasExplicitTempo = /midi\.bpm="/.test(mei)
