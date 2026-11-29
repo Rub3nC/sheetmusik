@@ -781,6 +781,33 @@ assert.ok(
 )
 step('repeats: the repeated bars sound again and light the drawn notes')
 
+// 12. Text above the staff (D.S. al Coda stacked over To Coda) is fully visible at the fit zoom.
+await btn('Back to library').click()
+await page
+  .locator('input[type=file]')
+  .setInputFiles(path.resolve('test/fixtures/ds-al-coda.musicxml'))
+await page.getByText('D.S. al Coda', { exact: true }).click({ timeout: 30000 })
+await playReady()
+const above = await page.evaluate(() => {
+  const area = document.querySelector('.score-area').getBoundingClientRect()
+  const texts = [...document.querySelectorAll('g.dir, g.repeatMark')].map((d) =>
+    d.getBoundingClientRect(),
+  )
+  const staff = document.querySelector('g.measure > g.staff').getBoundingClientRect()
+  return {
+    areaTop: area.top,
+    areaBottom: area.bottom,
+    textTop: Math.min(...texts.map((r) => r.top)),
+    staffBottom: staff.bottom,
+  }
+})
+assert.ok(
+  above.textTop >= above.areaTop && above.staffBottom <= above.areaBottom,
+  `D.S. al Coda and the staff fit the score area (${JSON.stringify(above)})`,
+)
+await shot('07-text-above-staff')
+step('text above the staff is not cut off at the fit zoom')
+
 assert.deepEqual(errors, [])
 console.log('All smoke checks passed')
 await browser.close()

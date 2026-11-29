@@ -2,7 +2,16 @@
 // loop/start markers, playback cursor and auto-follow scrolling. The SVG is never re-rendered.
 import { barIndexAt } from './time'
 import type { Bar, Timeline } from './timeline'
-import { centredScrollTop, clampZoom, minZoom, staffBand, svgHeightFor, type Band } from './zoom'
+import {
+  ABOVE_STAFF_MARKS,
+  centredScrollTop,
+  clampZoom,
+  minZoom,
+  roomAbove,
+  staffBand,
+  svgHeightFor,
+  type Band,
+} from './zoom'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 /** Distance between staff lines in Verovio's SVG units. */
@@ -67,7 +76,10 @@ export class ScoreDisplay {
     for (const note of this.content.querySelectorAll('g.note')) this.noteEls.set(note.id, note)
     this.addLabels()
     this.svg = this.content.querySelector<SVGSVGElement>(':scope > svg')
-    this.band = (this.svg && staffBand(this.svg)) ?? { top: 0, bottom: 1 }
+    this.band = (this.svg && staffBand(this.svg, roomAbove(marksAbove(this.svg)))) ?? {
+      top: 0,
+      bottom: 1,
+    }
     this.zoom = clampZoom(zoom, this.band)
     this.measure()
     this.scroller.scrollTop = centredScrollTop(
@@ -421,6 +433,28 @@ function noteheadPosition(note: Element): { x: number; y: number } | null {
     use?.getAttribute('transform') ?? '',
   )
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null
+}
+
+/**
+ * How far text and signs (D.S., tempo, 8va, voltas…) reach above the top staff line, in staff spaces,
+ * measured in the rendered SVG. 0 when there are none or the SVG isn't laid out.
+ */
+export function marksAbove(svg: SVGSVGElement): number {
+  const staff = svg.querySelector('g.measure > g.staff')
+  const lines = [...(staff?.querySelectorAll(':scope > path') ?? [])]
+    .map((p) => p.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height * 20 < r.width)
+    .map((r) => r.top)
+  if (lines.length < 2) return 0
+  const top = Math.min(...lines)
+  const space = (Math.max(...lines) - top) / (lines.length - 1)
+  if (!(space > 0)) return 0
+  let above = 0
+  for (const mark of svg.querySelectorAll(ABOVE_STAFF_MARKS)) {
+    const r = mark.getBoundingClientRect()
+    if (r.height > 0) above = Math.max(above, (top - r.top) / space)
+  }
+  return above
 }
 
 function el(tag: string, className: string): HTMLElement {
