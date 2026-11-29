@@ -192,6 +192,20 @@ describe('repeats', () => {
     expect(new Set(t.notes.map((n) => n.id)).size).toBe(t.notes.length)
   })
 
+  // Jumps written with MusicXML <sound> playback attributes, as notation programs export them.
+  test('D.C. al Fine: back to the start, stop at Fine', async () => {
+    const t = await timeline('dc-al-fine.musicxml')
+    expect(t.bars.map((b) => b.number)).toEqual([1, 2, 3, 4, 1, 2])
+    expect(labelsInOrder(t)).toEqual(['C', 'D', 'E', 'F', 'C', 'D'])
+    expect(t.endQ).toBe(12)
+  })
+
+  test('D.S. al Coda: back to the sign, then jump to the coda', async () => {
+    const t = await timeline('ds-al-coda.musicxml')
+    expect(t.bars.map((b) => b.number)).toEqual([1, 2, 3, 4, 2, 3, 5])
+    expect(labelsInOrder(t)).toEqual(['C', 'D', 'E', 'F', 'D', 'E', 'G'])
+  })
+
   test('first and second endings', async () => {
     const t = await timeline('repeat-endings.musicxml')
     expect(t.bars.map((b) => b.number)).toEqual([1, 2, 1, 3])
